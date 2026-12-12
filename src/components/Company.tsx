@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { fetchCompany, fetchOutlook } from "../lib/api";
+import { fetchCompany, fetchHistory, fetchOutlook } from "../lib/api";
 import { categoriesFor, categoryOf } from "../lib/categories";
 import { useRegion } from "../lib/region";
 import { big, pct, usd } from "../lib/format";
 import { longSummary, money, pctText } from "../lib/score";
-import type { CompanyDetail, Fundamentals, Outlook } from "../lib/types";
+import type { CompanyDetail, Fundamentals, Outlook, PricePoint } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
@@ -20,6 +20,7 @@ const RANGES = [
 export default function Company({ symbol, categoryId }: { symbol: string; categoryId?: string }) {
   const [c, setC] = useState<CompanyDetail | null>(null);
   const [o, setO] = useState<Outlook | null>(null);
+  const [history, setHistory] = useState<PricePoint[] | null>(null);
   const [sample, setSample] = useState(false);
   const [range, setRange] = useState(366);
   const [showFull, setShowFull] = useState(false);
@@ -33,6 +34,9 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
     let alive = true;
     setC(null);
     setO(null);
+    setHistory(null);
+    // Chart data comes separately so the rest of the page doesn't wait for it.
+    fetchHistory(symbol).then((r) => alive && setHistory(r.data));
     fetchCompany(symbol).then((r) => {
       if (!alive) return;
       setC(r.data);
@@ -44,13 +48,15 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
     };
   }, [symbol, category?.name, region]);
 
+  // Older API responses (or the sample data) may still carry the history inline.
+  const hist = history ?? (c?.history?.length ? c.history : null);
   const series = useMemo(() => {
-    if (!c) return [];
+    if (!hist) return [];
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - range);
     const iso = cutoff.toISOString().slice(0, 10);
-    return c.history.filter((p) => p.date >= iso);
-  }, [c, range]);
+    return hist.filter((p) => p.date >= iso);
+  }, [hist, range]);
 
   const rangeChange = series.length > 1 ? (series[series.length - 1].close / series[0].close - 1) * 100 : 0;
   const up = rangeChange >= 0;
@@ -107,7 +113,9 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
               </p>
             )}
             <div className="chart">
-              {series.length < 2 ? (
+              {!hist ? (
+                <p className="muted small chart-empty">Loading chart…</p>
+              ) : series.length < 2 ? (
                 <p className="muted small chart-empty">
                   The price history for {symbol} didn't load. Reopen the page to try again.
                 </p>
@@ -161,7 +169,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
               value={big(c.marketCap)}
               hint={c.marketCap == null && region === "in" ? "not on free plan" : undefined}
             />
-            <Stat label="1Y range" value={rangeText(c)} />
+            <Stat label="1Y range" value={rangeText(hist ?? [])} />
           </section>
 
           {c.fundamentals && <FundamentalsCard f={c.fundamentals} />}
@@ -218,9 +226,9 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
   );
 }
 
-function rangeText(c: CompanyDetail) {
-  if (!c.history.length) return "—";
-  const closes = c.history.map((p) => p.close);
+function rangeText(history: PricePoint[]) {
+  if (!history.length) return "—";
+  const closes = history.map((p) => p.close);
   return `${usd(Math.min(...closes))} – ${usd(Math.max(...closes))}`;
 }
 
