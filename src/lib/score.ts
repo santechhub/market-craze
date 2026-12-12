@@ -130,7 +130,7 @@ const g = (v: number | null) => (v == null ? null : `${v >= 0 ? "+" : ""}${v.toF
 /** One line for lists: "Sales $130.5B (+62%/yr) · Op. profit $81.5B (62% margin)". */
 export function shortSummary(f: Fundamentals) {
   const last = f.years[f.years.length - 1];
-  const sales = `Sales ${money(last.revenue, f.currency)}${f.years.length > 1 && g(f.revenueGrowth) ? ` (${g(f.revenueGrowth)})` : ""}`;
+  const sales = `Sales ${f.approx ? "≈" : ""}${money(last.revenue, f.currency)}${f.years.length > 1 && g(f.revenueGrowth) ? ` (${g(f.revenueGrowth)})` : ""}`;
   if (last.operatingIncome == null) return sales;
   const op = `${last.operatingIncome < 0 ? "Op. loss" : "Op. profit"} ${money(Math.abs(last.operatingIncome), f.currency)}`;
   return `${sales} · ${op}${f.margin != null ? ` (${pctText(f.margin)} margin)` : ""}`;

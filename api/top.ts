@@ -33,6 +33,31 @@ async function own<T>(req: Request, path: string, fallback: T): Promise<T> {
  * Top 5 per sector, ranked mainly on the last 3 years of sales and operating profit
  * (see src/lib/score.ts). US adds Wall Street analyst consensus as a minor factor.
  */
+/**
+ * 3-year figures for many stocks, one CDN-cached request each (see api/fundamentals.ts).
+ * Waits at most budgetMs overall; anything still loading is left out this time and shows up on a later refresh.
+ */
+async function fundamentalsFor(req: Request, symbols: string[], region: "us" | "in", budgetMs = 9_000) {
+  const out: Record<string, Fundamentals> = {};
+  const deadline = Date.now() + budgetMs;
+  await pool(symbols, 10, async (s) => {
+    const left = deadline - Date.now();
+    if (left < 300) return;
+    try {
+      const res = await fetch(
+        new URL(`/api/fundamentals?symbol=${encodeURIComponent(s)}${region === "in" ? "&region=in" : ""}`, req.url),
+        { signal: AbortSignal.timeout(left) },
+      );
+      if (!res.ok) return;
+      const f = (await res.json()) as Fundamentals | null;
+      if (f?.years?.length) out[s] = f;
+    } catch {
+      // still loading or failed; try again on the next refresh
+    }
+  });
+  return out;
+}
+
 function pick(cats: CategoryDef[], fin: Record<string, Fundamentals>, ratings: Record<string, Rating>) {
   return cats.map((c) => ({
     c,
@@ -45,7 +70,7 @@ function pick(cats: CategoryDef[], fin: Record<string, Fundamentals>, ratings: R
 }
 
 async function topIndia(req: Request) {
-  const fin = await own<Record<string, Fundamentals>>(req, "/api/fundamentals?region=in", {});
+  const fin = await fundamentalsFor(req, [...new Set(CATEGORIES_IN.flatMap((c) => c.tickers))], "in");
   const symbols = [...new Set(CATEGORIES_IN.flatMap((c) => c.tickers))];
   const quotes = await quotesIn(symbols); // one Upstox call for every sector
   if (!quotes.length) throw new Error("No NSE quotes returned");
@@ -76,13 +101,14 @@ export const GET = handle(async (req) => {
   if (hit && Date.now() - hit.at < 4 * 60_000) return json(hit.data, 300);
   if (region === "in") {
     const data = await topIndia(req);
-    lastGood.in = { at: Date.now(), data };
-    return json(data, 120);
+    const full = data.every((c) => c.top.every((q) => q.fundamentals));
+    if (full) lastGood.in = { at: Date.now(), data };
+    return json(data, full ? 120 : 30);
   }
 
   const [ratings, fin] = await Promise.all([
     own<Record<string, Rating>>(req, "/api/ratings", {}),
-    own<Record<string, Fundamentals>>(req, "/api/fundamentals", {}),
+    fundamentalsFor(req, [...new Set(CATEGORIES.flatMap((c) => c.tickers))], "us"),
   ]);
   const picks = pick(CATEGORIES, fin, ratings);
 
@@ -120,7 +146,9 @@ export const GET = handle(async (req) => {
   }));
 
   // Only cache a complete answer for long; retry soon if some quotes were missing.
-  const complete = bySymbol.size === symbols.length && Object.keys(fin).length > 0 && Object.keys(ratings).length > 0;
+  const allSymbols = new Set(CATEGORIES.flatMap((c) => c.tickers));
+  const complete =
+    bySymbol.size === symbols.length && Object.keys(fin).length >= allSymbols.size * 0.9 && Object.keys(ratings).length > 0;
   if (complete) lastGood.us = { at: Date.now(), data };
   else console.warn(`top: ${symbols.length - bySymbol.size} quotes missing (${firstError})`);
   return json(data, complete ? 300 : 30);

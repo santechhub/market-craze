@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { fetchCompany, fetchHistory, fetchOutlook } from "../lib/api";
+import { fetchCompany, fetchFundamental, fetchHistory, fetchOutlook } from "../lib/api";
 import { categoriesFor, categoryOf } from "../lib/categories";
 import { useRegion } from "../lib/region";
 import { big, pct, usd } from "../lib/format";
@@ -21,6 +21,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
   const [c, setC] = useState<CompanyDetail | null>(null);
   const [o, setO] = useState<Outlook | null>(null);
   const [history, setHistory] = useState<PricePoint[] | null>(null);
+  const [fin, setFin] = useState<Fundamentals | null>(null);
   const [sample, setSample] = useState(false);
   const [range, setRange] = useState(366);
   const [showFull, setShowFull] = useState(false);
@@ -35,6 +36,8 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
     setC(null);
     setO(null);
     setHistory(null);
+    setFin(null);
+    fetchFundamental(symbol).then((r) => alive && setFin(r.data));
     // Chart data comes separately so the rest of the page doesn't wait for it.
     fetchHistory(symbol).then((r) => alive && setHistory(r.data));
     fetchCompany(symbol).then((r) => {
@@ -172,7 +175,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             <Stat label="1Y range" value={rangeText(hist ?? [])} />
           </section>
 
-          {c.fundamentals && <FundamentalsCard f={c.fundamentals} />}
+          {(fin ?? c.fundamentals) && <FundamentalsCard f={(fin ?? c.fundamentals)!} />}
 
           <section className="card">
             <h2>6–12 month outlook</h2>
@@ -236,7 +239,10 @@ function FundamentalsCard({ f }: { f: Fundamentals }) {
   return (
     <section className="card">
       <h2>Sales &amp; operating profit</h2>
-      <p className="muted small">Last {f.years.length} fiscal years{f.currency !== "USD" && f.currency !== "INR" ? `, in ${f.currency}` : ""}</p>
+      <p className="muted small">
+        Last {f.years.length} fiscal years{f.currency !== "USD" && f.currency !== "INR" ? `, in ${f.currency}` : ""}
+        {f.approx && " · estimated from per-share figures"}
+      </p>
       <table className="fin-table">
         <thead>
           <tr>

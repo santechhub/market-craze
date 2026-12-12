@@ -113,6 +113,69 @@ async function fromYahoo(symbol: string, region: Region): Promise<Fundamentals |
   return summarize(rev[rev.length - 1].currencyCode ?? (region === "in" ? "INR" : "USD"), years);
 }
 
+// ---------- Finnhub basic financials (estimate) ----------
+
+interface FhSeriesPoint {
+  period?: string;
+  v?: number;
+}
+interface FhMetricSeries {
+  series?: { annual?: Record<string, FhSeriesPoint[] | undefined> };
+}
+
+/**
+ * Estimate from Finnhub's basic financials (the same free endpoint that gives P/E):
+ * sales = sales per share x shares outstanding, operating profit = sales x operating margin.
+ * Uses today's share count for every year, so it is approximate.
+ */
+async function fromFinnhubMetric(symbol: string, gapMs: number): Promise<Fundamentals | null> {
+  const [m, p] = await Promise.all([
+    finnhub<FhMetricSeries>("/stock/metric", { symbol, metric: "all" }, gapMs),
+    finnhub<{ shareOutstanding?: number; currency?: string }>("/stock/profile2", { symbol }, gapMs),
+  ]);
+  const shares = (p.shareOutstanding ?? 0) * 1e6;
+  const sps = m.series?.annual?.salesPerShare ?? [];
+  const om = m.series?.annual?.operatingMargin ?? [];
+  if (!shares || !sps.length) return null;
+  const years: FiscalYear[] = sps
+    .filter((s) => s.period && typeof s.v === "number" && s.v > 0)
+    .map((s) => {
+      const revenue = s.v! * shares;
+      const marginRaw = om.find((o) => o.period === s.period)?.v;
+      const margin = typeof marginRaw === "number" ? (Math.abs(marginRaw) > 1.5 ? marginRaw / 100 : marginRaw) : null;
+      return { end: s.period!, revenue, operatingIncome: margin != null ? revenue * margin : null };
+    })
+    .sort((a, b) => a.end.localeCompare(b.end));
+  const f = summarize(p.currency || "USD", years);
+  return f && { ...f, approx: true };
+}
+
+/** For /api/status?check=SYMBOL: what each source returns on this deployment. */
+export async function diagnose(symbol: string, region: Region) {
+  const run = async (name: string, fn: () => Promise<unknown>) => {
+    const t = Date.now();
+    try {
+      const v = await fn();
+      const years = (v as Fundamentals | null)?.years?.length;
+      const points = Array.isArray(v) ? v.length : undefined;
+      return { name, ok: v != null && years !== 0 && points !== 0, ms: Date.now() - t, years, points };
+    } catch (e) {
+      return { name, ok: false, ms: Date.now() - t, error: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  return Promise.all([
+    run("yahoo fundamentals", () => fromYahoo(symbol, region)),
+    run("yahoo chart", () => historyYahoo(symbol, region)),
+    ...(region === "us"
+      ? [
+          run("finnhub financials-reported", () => fromFinnhub(symbol, 80)),
+          run("finnhub basic financials", () => fromFinnhubMetric(symbol, 80)),
+          run("fmp chart", () => historyFmp(symbol)),
+        ]
+      : []),
+  ]);
+}
+
 /**
  * Last 3 fiscal years. null when no source has them. Cached 24h (a few minutes if missing).
  * gapMs spaces Finnhub calls: ~1050 for big batches keeps under the free 60 calls/minute.
@@ -127,18 +190,22 @@ export function financials(
     `fin:${region}:${symbol}`,
     (v) => (v ? 24 * 3600_000 : 10 * 60_000),
     async () => {
-      if (region === "us" && yahooFirst) {
-        // Batch mode: Yahoo has no per-minute cap, which leaves Finnhub's 60 calls/minute for ratings and quotes.
-        const y = await fromYahoo(symbol, region).catch(() => null);
-        if (y && y.years.length >= 2) return y;
-        return (await fromFinnhub(symbol, gapMs).catch(() => null)) ?? y;
+      const good = (f: Fundamentals | null) => !!f && f.years.length >= 2;
+      if (region === "in") return fromYahoo(symbol, region).catch(() => null);
+      // Exact figures first (filings, then Yahoo), then the estimate from basic financials.
+      const order = yahooFirst
+        ? [() => fromYahoo(symbol, region), () => fromFinnhub(symbol, gapMs)]
+        : [() => fromFinnhub(symbol, gapMs), () => fromYahoo(symbol, region)];
+      let best: Fundamentals | null = null;
+      for (const src of [...order, () => fromFinnhubMetric(symbol, gapMs)]) {
+        const f = await src().catch((e) => {
+          console.warn(`financials ${symbol}:`, e instanceof Error ? e.message : e);
+          return null;
+        });
+        if (good(f)) return f;
+        best ??= f;
       }
-      if (region === "us") {
-        const f = await fromFinnhub(symbol, gapMs).catch(() => null);
-        if (f && f.years.length >= 2) return f;
-        return (await fromYahoo(symbol, region).catch(() => null)) ?? f;
-      }
-      return fromYahoo(symbol, region).catch(() => null);
+      return best;
     },
   );
 }
