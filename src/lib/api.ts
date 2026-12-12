@@ -7,7 +7,40 @@ export interface Result<T> {
   sample: boolean;
 }
 
+// Request tracking for the progress bar: how many API calls started and finished in the current burst.
+let started = 0;
+let finished = 0;
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+export const progress = {
+  get: () => ({ started, finished }),
+  subscribe(l: () => void) {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  },
+};
+
 async function getJson<T>(url: string): Promise<T> {
+  started++;
+  notify();
+  try {
+    return await getJsonRaw<T>(url);
+  } finally {
+    finished++;
+    if (finished >= started) {
+      // burst done: reset after the bar has animated to 100%
+      setTimeout(() => {
+        if (finished >= started) {
+          started = finished = 0;
+          notify();
+        }
+      }, 400);
+    }
+    notify();
+  }
+}
+
+async function getJsonRaw<T>(url: string): Promise<T> {
   const sep = url.includes("?") ? "&" : "?";
   const res = await fetch(getRegion() === "in" ? `${url}${sep}region=in` : url, {
     signal: AbortSignal.timeout(45_000),
