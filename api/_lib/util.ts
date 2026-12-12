@@ -88,7 +88,7 @@ export async function yahoo<T>(path: string, params: Record<string, string>): Pr
     try {
       const res = await fetch(`https://${host}${path}?${new URLSearchParams(params)}`, {
         headers: { accept: "application/json", "user-agent": YAHOO_UA },
-        signal: AbortSignal.timeout(6_000), // never let a slow Yahoo response hold up a page
+        signal: AbortSignal.timeout(5_000), // never let a slow Yahoo response hold up a page
       });
       if (!res.ok) throw new UpstreamError(res.status, host);
       return (await res.json()) as T;
@@ -127,6 +127,11 @@ export function symbolParam(req: Request) {
   const s = new URL(req.url).searchParams.get("symbol")?.toUpperCase() ?? "";
   if (!/^[A-Z0-9.&-]{1,20}$/.test(s)) throw new HttpError(400, "invalid symbol");
   return s;
+}
+
+/** Resolve with fallback if p takes longer than ms (p keeps running and fills its cache). */
+export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
 }
 
 export const isoDaysAgo = (days: number) => new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);

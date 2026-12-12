@@ -1,6 +1,6 @@
 import { mockCompany, mockFundamentals, mockOutlook, mockQuote, mockTop } from "./mock";
 import { getRegion } from "./region";
-import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, Quote } from "./types";
+import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, PricePoint, Quote } from "./types";
 
 export interface Result<T> {
   data: T;
@@ -55,4 +55,11 @@ export const fetchFundamentals = (symbols: string[]) =>
     () =>
       getJson<Record<string, Fundamentals>>(`/api/fundamentals?symbols=${symbols.map(encodeURIComponent).join(",")}`),
     () => Object.fromEntries(symbols.map((s) => [s, mockFundamentals(s, getRegion())])),
+  );
+
+/** 1-year daily closes, loaded separately so the company page shows before the chart is ready. */
+export const fetchHistory = (symbol: string) =>
+  withFallback(
+    () => getJson<PricePoint[]>(`/api/history?symbol=${encodeURIComponent(symbol)}`),
+    () => mockCompany(symbol, getRegion()).history,
   );

@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 import { NAMES_IN } from "../../src/lib/categories.js";
 import type { CompanyDetail, NewsItem, PricePoint, Quote } from "../../src/lib/types.js";
 import { financials, historyYahoo } from "./financials.js";
-import { cached, env, HttpError, isoDaysAgo } from "./util.js";
+import { cached, env, HttpError, isoDaysAgo, within } from "./util.js";
 
 const UPSTOX = "https://api.upstox.com/v2";
 const INSTRUMENTS = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz";
@@ -139,47 +139,53 @@ export async function newsIn(query: string, limit = 15): Promise<NewsItem[]> {
   });
 }
 
-export async function loadCompanyIn(symbol: string): Promise<CompanyDetail> {
+/** NSE 1-year history: Upstox first, Yahoo (SYMBOL.NS) if the token is missing or the call fails. */
+export async function historyInFor(symbol: string): Promise<PricePoint[]> {
+  const inst = (await instruments()).get(symbol);
+  if (!inst) throw new HttpError(404, `${symbol} is not an NSE stock`);
+  return cached(
+    `hist:in:${symbol}`,
+    (v) => (v.length > 1 ? 6 * 3600_000 : 5 * 60_000),
+    async () => {
+      const h = await historyIn(inst.key).catch(() => [] as PricePoint[]);
+      if (h.length > 20) return h;
+      const y = await historyYahoo(symbol, "in").catch(() => [] as PricePoint[]);
+      return y.length > h.length ? y : h;
+    },
+  );
+}
+
+/** withHistory=false skips the price history (the app loads the chart separately from /api/history). */
+export async function loadCompanyIn(symbol: string, withHistory = true): Promise<CompanyDetail> {
   const inst = (await instruments()).get(symbol);
   if (!inst) throw new HttpError(404, `${symbol} is not an NSE stock`);
   const name = nameIn(symbol, inst.name);
 
-  const base = await cached(
-    `in:base:${symbol}`,
-    (v) => (v.history.length > 1 ? 12 * 3600_000 : 5 * 60_000),
-    async () => {
-      const [history, wiki, fundamentals] = await Promise.all([
-        // Upstox first; Yahoo (SYMBOL.NS) if the token is missing or the call fails.
-        historyIn(inst.key)
-          .catch(() => [] as PricePoint[])
-          .then(async (h) => {
-            if (h.length > 20) return h;
-            const y = await historyYahoo(symbol, "in").catch(() => [] as PricePoint[]);
-            return y.length > h.length ? y : h;
-          }),
-        wikipedia(name).catch(() => null),
-        financials(symbol, "in"),
-      ]);
-      return { history, wiki, fundamentals };
-    },
+  const wiki = await cached(`in:wiki:${symbol}`, (v) => (v ? 24 * 3600_000 : 10 * 60_000), () =>
+    wikipedia(name).catch(() => null),
   );
-  const [[quote], news] = await Promise.all([quotesIn([symbol]), newsIn(`${name} share`)]);
+  const [[quote], news, fundamentals, history] = await Promise.all([
+    quotesIn([symbol]),
+    newsIn(`${name} share`),
+    within(financials(symbol, "in"), 5_000, null),
+    withHistory ? historyInFor(symbol) : Promise.resolve([] as PricePoint[]),
+  ]);
 
-  const last = base.history[base.history.length - 1]?.close ?? 0;
+  const last = history[history.length - 1]?.close ?? 0;
   return {
     symbol,
     name,
     exchange: "NSE",
-    description: base.wiki?.text ?? "No company description available.",
-    website: base.wiki?.url,
+    description: wiki?.text ?? "No company description available.",
+    website: wiki?.url,
     price: quote?.price ?? last,
     changePct: quote?.changePct ?? 0,
     marketCap: null,
     peRatio: null,
     cash: null,
     cashAsOf: "not on free plan",
-    fundamentals: base.fundamentals,
-    history: base.history,
+    fundamentals,
+    history,
     news,
   };
 }

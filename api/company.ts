@@ -2,7 +2,7 @@ import { NAMES } from "../src/lib/categories.js";
 import type { CompanyDetail, NewsItem } from "../src/lib/types.js";
 import { financials, historyUs } from "./_lib/financials.js";
 import { loadCompanyIn } from "./_lib/india.js";
-import { cached, finnhub, fmp, handle, isoDaysAgo, json, regionParam, symbolParam } from "./_lib/util.js";
+import { cached, finnhub, fmp, handle, isoDaysAgo, json, regionParam, symbolParam, within } from "./_lib/util.js";
 
 interface FhProfile {
   name?: string;
@@ -41,15 +41,15 @@ interface FmpBalance {
 
 const safe = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 
-export async function loadCompany(symbol: string): Promise<CompanyDetail> {
+/** withHistory=false skips the price history (the app loads the chart separately from /api/history). */
+export async function loadCompany(symbol: string, withHistory = true): Promise<CompanyDetail> {
   // Slow-changing fields: cache 12h.
   const base = await cached(`base:${symbol}`, 12 * 3600_000, async () => {
-    const [profile, metric, fmpProfile, balance, fundamentals] = await Promise.all([
+    const [profile, metric, fmpProfile, balance] = await Promise.all([
       safe(finnhub<FhProfile>("/stock/profile2", { symbol }), {} as FhProfile),
       safe(finnhub<FhMetric>("/stock/metric", { symbol, metric: "all" }), {} as FhMetric),
       safe(fmp<FmpProfile[]>("/profile", { symbol }), [] as FmpProfile[]),
       safe(fmp<FmpBalance[]>("/balance-sheet-statement", { symbol, limit: "1" }), [] as FmpBalance[]),
-      financials(symbol, "us"),
     ]);
     const p2 = fmpProfile[0] ?? {};
     const bs = balance[0] ?? {};
@@ -66,17 +66,17 @@ export async function loadCompany(symbol: string): Promise<CompanyDetail> {
       peRatio: m.peTTM ?? m.peBasicExclExtraTTM ?? m.peExclExtraTTM ?? null,
       cash: bs.cashAndShortTermInvestments ?? bs.cashAndCashEquivalents ?? null,
       cashAsOf: bs.date ? `as of ${bs.date}` : undefined,
-      fundamentals,
     };
   });
 
   // Fast-changing fields: cache 2-5 min.
-  const [quote, news, history] = await Promise.all([
+  const [quote, news, history, fundamentals] = await Promise.all([
     cached(`quote:${symbol}`, 2 * 60_000, () => finnhub<FhQuote>("/quote", { symbol })),
     cached(`news:${symbol}`, 15 * 60_000, () =>
       safe(finnhub<FhNews[]>("/company-news", { symbol, from: isoDaysAgo(14), to: isoDaysAgo(0) }), []),
     ),
-    historyUs(symbol), // cached on its own so a failed fetch is retried in minutes, not hours
+    withHistory ? historyUs(symbol) : Promise.resolve([]), // cached on its own; failures retry in minutes
+    within(financials(symbol, "us"), 5_000, null), // never hold the page for this; it keeps loading for next time
   ]);
 
   const items: NewsItem[] = news
@@ -85,11 +85,14 @@ export async function loadCompany(symbol: string): Promise<CompanyDetail> {
     .slice(0, 15)
     .map(({ headline, source, url, datetime }) => ({ headline, source, url, datetime }));
 
-  return { symbol, ...base, history, price: quote.c, changePct: quote.dp ?? 0, news: items };
+  return { symbol, ...base, history, fundamentals, price: quote.c, changePct: quote.dp ?? 0, news: items };
 }
 
 // GET /api/company?symbol=NVDA
 export const GET = handle(async (req) => {
   const symbol = symbolParam(req);
-  return json(regionParam(req) === "in" ? await loadCompanyIn(symbol) : await loadCompany(symbol), 120);
+  const india = regionParam(req) === "in";
+  const c = india ? await loadCompanyIn(symbol, false) : await loadCompany(symbol, false);
+  // Short cache when the 3-year figures weren't ready yet, so they appear on the next visit.
+  return json(c, c.fundamentals ? 120 : 20);
 });
