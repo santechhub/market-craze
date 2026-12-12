@@ -15,6 +15,30 @@ export interface Quote {
   changePct: number;
   /** Wall Street analyst consensus (US only). */
   rating?: Rating;
+  /** Last 3 fiscal years of revenue and operating profit. */
+  fundamentals?: Fundamentals;
+}
+
+export interface FiscalYear {
+  /** Fiscal year end, YYYY-MM-DD. */
+  end: string;
+  revenue: number;
+  operatingIncome: number | null;
+}
+
+export interface Fundamentals {
+  /** Reporting currency, e.g. USD, INR, CNY. */
+  currency: string;
+  /** Oldest first, at most 3. */
+  years: FiscalYear[];
+  /** Compound annual revenue growth across the years shown, in %. */
+  revenueGrowth: number | null;
+  /** Compound annual operating profit growth, in % (null if a year was a loss). */
+  profitGrowth: number | null;
+  /** Latest year's operating margin, in %. */
+  margin: number | null;
+  /** 0-100, relative to the other stocks it was ranked with. */
+  score?: number;
 }
 
 export interface Rating {
@@ -28,10 +52,8 @@ export interface CategoryTop {
   id: string;
   name: string;
   emoji: string;
-  /** India: top 5 movers today. */
+  /** Top 5 by 3-year revenue and operating profit (analyst consensus as a minor factor in the US). */
   top: Quote[];
-  /** US: 3 best- and 2 worst-rated stocks by analyst consensus. */
-  picks?: { buy: Quote[]; sell: Quote[] };
 }
 
 export interface PricePoint {
@@ -61,6 +83,7 @@ export interface CompanyDetail {
   peRatio?: number | null;
   cash?: number | null;
   cashAsOf?: string;
+  fundamentals?: Fundamentals | null;
   history: PricePoint[];
   news: NewsItem[];
 }

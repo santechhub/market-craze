@@ -1,6 +1,6 @@
-import { mockCompany, mockOutlook, mockQuote, mockTop } from "./mock";
+import { mockCompany, mockFundamentals, mockOutlook, mockQuote, mockTop } from "./mock";
 import { getRegion } from "./region";
-import type { CategoryTop, CompanyDetail, Outlook, Quote } from "./types";
+import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, Quote } from "./types";
 
 export interface Result<T> {
   data: T;
@@ -46,4 +46,11 @@ export const fetchQuotes = (symbols: string[]) =>
   withFallback(
     () => getJson<Quote[]>(`/api/quotes?symbols=${symbols.map(encodeURIComponent).join(",")}`),
     () => symbols.map((s) => mockQuote(s, getRegion())),
+  );
+
+export const fetchFundamentals = (symbols: string[]) =>
+  withFallback(
+    () =>
+      getJson<Record<string, Fundamentals>>(`/api/fundamentals?symbols=${symbols.map(encodeURIComponent).join(",")}`),
+    () => Object.fromEntries(symbols.map((s) => [s, mockFundamentals(s, getRegion())])),
   );

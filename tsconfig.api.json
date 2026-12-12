@@ -12,5 +12,5 @@
     "composite": true,
     "emitDeclarationOnly": false
   },
-  "include": ["api", "src/lib/types.ts", "src/lib/categories.ts"]
+  "include": ["api", "src/lib/types.ts", "src/lib/categories.ts", "src/lib/score.ts"]
 }

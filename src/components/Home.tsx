@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { fetchTop } from "../lib/api";
 import { pct, usd } from "../lib/format";
+import { shortSummary } from "../lib/score";
 import type { CategoryTop, Quote } from "../lib/types";
 import { setRegion, useRegion } from "../lib/region";
 import { useWatchlist } from "../lib/watchlist";
@@ -38,8 +39,8 @@ export default function Home({ tab }: { tab: Tab }) {
           <h1>{tab === "sectors" ? "Market Craze" : "Watchlist"}</h1>
           <p className="muted small">
             {tab === "sectors"
-              ? `${region === "in" ? "Top 5 movers today" : "Analyst picks"} per sector${updated ? ` · ${updated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
-              : `${list.length} ${list.length === 1 ? "stock" : "stocks"} · sorted by signal`}
+              ? `Top 5 by 3-yr sales & operating profit${updated ? ` · ${updated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
+              : `${list.length} ${list.length === 1 ? "stock" : "stocks"} · ranked by sales, profit & signal`}
           </p>
         </div>
         {tab === "sectors" && (
@@ -73,26 +74,12 @@ export default function Home({ tab }: { tab: Tab }) {
                 <span aria-hidden>{c.emoji}</span> {c.name}
               </h2>
               {c.top.length === 0 && <p className="muted small">Prices didn't load this time. Retrying shortly…</p>}
-              {c.picks ? (
-                <>
-                  <h3 className="pick-head up-text">▲ Top analyst picks</h3>
-                  <Rows quotes={c.picks.buy} cat={c.id} list={list} />
-                  {c.picks.sell.length > 0 && (
-                    <>
-                      <h3 className="pick-head down-text">▼ Weakest rated</h3>
-                      <Rows quotes={c.picks.sell} cat={c.id} list={list} />
-                    </>
-                  )}
-                </>
-              ) : (
-                <Rows quotes={c.top} cat={c.id} list={list} numbered />
-              )}
+              <Rows quotes={c.top} cat={c.id} list={list} numbered />
             </section>
           ))}
           <footer className="muted small center foot">
-            {region === "in"
-              ? "Data: Upstox (NSE), Wikipedia, Google News."
-              : "Picks rank Wall Street analyst ratings (Finnhub), refreshed daily."}{" "}
+            Ranked mainly on the last 3 fiscal years of sales and operating profit (size, growth and margin)
+            {region === "in" ? ", with today's move as a tie-breaker. Data: Upstox (NSE), Yahoo Finance, Wikipedia, Google News." : ", plus Wall Street analyst consensus as a minor factor. Data: SEC filings via Finnhub, Yahoo Finance."}{" "}
             Not financial advice.
           </footer>
         </>
@@ -125,6 +112,7 @@ function Rows({ quotes, cat, list, numbered }: { quotes: Quote[]; cat: string; l
                 {list.includes(q.symbol) && <span className="star-mini"> ★</span>}
               </strong>
               <span className="muted small ellipsis">{q.name}</span>
+              {q.fundamentals && <span className="fin-line tiny">{shortSummary(q.fundamentals)}</span>}
               {q.rating && (
                 <span className={`rating r-${q.rating.label.replace(" ", "").toLowerCase()}`}>
                   {q.rating.label} · {q.rating.analysts} analysts

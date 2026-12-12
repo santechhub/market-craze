@@ -1,19 +1,21 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { fetchOutlook, fetchQuotes } from "../lib/api";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { fetchFundamentals, fetchOutlook, fetchQuotes } from "../lib/api";
 import { pct, usd } from "../lib/format";
-import type { Quote, Signal } from "../lib/types";
+import { longSummary, rankByFundamentals } from "../lib/score";
+import type { Fundamentals, Quote, Signal } from "../lib/types";
 import { useRegion } from "../lib/region";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
 
-const ORDER: Record<Signal, number> = { buy: 0, hold: 1, sell: 2 };
+const SIGNAL_SCORE: Record<Signal, number> = { buy: 1, hold: 0, sell: -1 };
 
 export default function Watchlist() {
   const list = useWatchlist();
   const region = useRegion();
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [signals, setSignals] = useState<Record<string, { signal: Signal; reason: string }>>({});
+  const [fin, setFin] = useState<Record<string, Fundamentals>>({});
   const [sample, setSample] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -25,6 +27,8 @@ export default function Watchlist() {
       setSample(r.sample);
       setQuotes(Object.fromEntries(r.data.map((q) => [q.symbol, q])));
     });
+    // Annual figures: cached for a day on the server.
+    fetchFundamentals(list).then((r) => setFin(r.data));
     // Outlooks are cached server-side for 12h, so this is cheap after the first view.
     list.forEach((s) => {
       if (signals[s]) return;
@@ -43,9 +47,18 @@ export default function Watchlist() {
     setInput("");
   };
 
-  const sorted = [...list].sort(
-    (a, b) => (ORDER[signals[a]?.signal ?? "hold"] ?? 1) - (ORDER[signals[b]?.signal ?? "hold"] ?? 1),
+  // Same ranking as the sector lists: mostly 3-year sales and operating profit, with the AI signal as a minor factor.
+  const ranked = useMemo(
+    () =>
+      rankByFundamentals(
+        list,
+        (s) => fin[s],
+        (s) => SIGNAL_SCORE[signals[s]?.signal ?? "hold"],
+      ),
+    [list, fin, signals],
   );
+  const scores = Object.fromEntries(ranked.map((r) => [r.item, r.score]));
+  const sorted = ranked.map((r) => r.item);
   const counts = list.reduce(
     (acc, s) => {
       const sig = signals[s]?.signal;
@@ -97,12 +110,14 @@ export default function Watchlist() {
 
           <section className="card">
             <ol className="rows">
-              {sorted.map((s) => {
+              {sorted.map((s, i) => {
                 const q = quotes[s];
                 const sig = signals[s];
+                const f = fin[s];
                 return (
                   <li key={s} className="watch-row">
                     <a className="row" href={`#/c/${encodeURIComponent(s)}`}>
+                      <span className="rank">{i + 1}</span>
                       <span className="sym">
                         <strong>{s}</strong>
                         <span className="muted small ellipsis">{q?.name ?? ""}</span>
@@ -112,6 +127,16 @@ export default function Watchlist() {
                         {q && <span className={`chip ${q.changePct >= 0 ? "up" : "down"}`}>{pct(q.changePct)}</span>}
                       </span>
                     </a>
+                    <p className="small fin-summary watch-fin">
+                      {f ? (
+                        <>
+                          {list.length > 1 && <span className="score">Score {scores[s]} · </span>}
+                          {longSummary(f)}
+                        </>
+                      ) : (
+                        <span className="muted">3-year sales and profit not available yet.</span>
+                      )}
+                    </p>
                     <div className="watch-meta">
                       <SignalChip signal={sig?.signal} />
                       <span className="muted tiny grow">{sig?.reason}</span>
@@ -125,7 +150,9 @@ export default function Watchlist() {
             </ol>
           </section>
           <p className="disclaimer">
-            Signals are AI-generated estimates from recent news and fundamentals, for information only. Not financial
+            Ranked mostly on the last 3 years of sales and operating profit (size, growth and margin), with the AI
+            signal as a minor factor. Scores compare the stocks on your list with each other. Signals are
+            AI-generated estimates from recent news and fundamentals, for information only. Not financial
             advice. Do your own research before buying or selling.
           </p>
         </>

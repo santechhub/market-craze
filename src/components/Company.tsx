@@ -4,7 +4,8 @@ import { fetchCompany, fetchOutlook } from "../lib/api";
 import { categoriesFor, categoryOf } from "../lib/categories";
 import { useRegion } from "../lib/region";
 import { big, pct, usd } from "../lib/format";
-import type { CompanyDetail, Outlook } from "../lib/types";
+import { longSummary, money, pctText } from "../lib/score";
+import type { CompanyDetail, Fundamentals, Outlook } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
@@ -100,10 +101,17 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
               <span className="big-price">{usd(c.price)}</span>
               <span className={`chip ${c.changePct >= 0 ? "up" : "down"}`}>{pct(c.changePct)} today</span>
             </div>
-            <p className={`small ${up ? "up-text" : "down-text"}`}>
-              {pct(rangeChange)} over {RANGES.find((r) => r.days === range)?.label}
-            </p>
+            {series.length > 1 && (
+              <p className={`small ${up ? "up-text" : "down-text"}`}>
+                {pct(rangeChange)} over {RANGES.find((r) => r.days === range)?.label}
+              </p>
+            )}
             <div className="chart">
+              {series.length < 2 ? (
+                <p className="muted small chart-empty">
+                  The price history for {symbol} didn't load. Reopen the page to try again.
+                </p>
+              ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={series} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
                   <defs>
@@ -130,6 +138,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
                   />
                 </AreaChart>
               </ResponsiveContainer>
+              )}
             </div>
             <div className="seg" role="tablist">
               {RANGES.map((r) => (
@@ -154,6 +163,8 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             />
             <Stat label="1Y range" value={rangeText(c)} />
           </section>
+
+          {c.fundamentals && <FundamentalsCard f={c.fundamentals} />}
 
           <section className="card">
             <h2>6–12 month outlook</h2>
@@ -211,6 +222,38 @@ function rangeText(c: CompanyDetail) {
   if (!c.history.length) return "—";
   const closes = c.history.map((p) => p.close);
   return `${usd(Math.min(...closes))} – ${usd(Math.max(...closes))}`;
+}
+
+function FundamentalsCard({ f }: { f: Fundamentals }) {
+  return (
+    <section className="card">
+      <h2>Sales &amp; operating profit</h2>
+      <p className="muted small">Last {f.years.length} fiscal years{f.currency !== "USD" && f.currency !== "INR" ? `, in ${f.currency}` : ""}</p>
+      <table className="fin-table">
+        <thead>
+          <tr>
+            <th>Year</th>
+            <th>Sales</th>
+            <th>Op. profit</th>
+            <th>Margin</th>
+          </tr>
+        </thead>
+        <tbody>
+          {f.years.map((y) => (
+            <tr key={y.end}>
+              <td>FY{y.end.slice(0, 4)}</td>
+              <td>{money(y.revenue, f.currency)}</td>
+              <td className={y.operatingIncome != null && y.operatingIncome < 0 ? "down-text" : ""}>
+                {money(y.operatingIncome, f.currency)}
+              </td>
+              <td>{y.operatingIncome != null ? pctText((y.operatingIncome / y.revenue) * 100) : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="fin-summary">{longSummary(f)}</p>
+    </section>
+  );
 }
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {

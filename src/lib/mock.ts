@@ -1,6 +1,7 @@
 // Deterministic sample data so the app works before API keys exist.
 import { categoriesFor, namesFor } from "./categories";
-import type { CategoryTop, CompanyDetail, Outlook, PricePoint, Quote, Region } from "./types";
+import { rankByFundamentals, summarize } from "./score";
+import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, PricePoint, Quote, Region } from "./types";
 
 function seeded(seed: string) {
   let h = 2166136261;
@@ -22,22 +23,39 @@ export function mockQuote(symbol: string, region: Region = "us"): Quote {
 
 const LABELS = ["Strong Buy", "Buy", "Hold", "Sell", "Strong Sell"] as const;
 
+export function mockFundamentals(symbol: string, region: Region = "us"): Fundamentals {
+  const r = seeded(symbol + "f");
+  let revenue = (2 + r() * 120) * 1e9 * (region === "in" ? 8 : 1);
+  const growth = 0.85 + r() * 0.5; // -15%..+35% a year
+  let margin = -0.1 + r() * 0.45;
+  const year = new Date().getFullYear() - 1;
+  const years = [2, 1, 0].map((ago) => {
+    const y = { end: `${year - ago}-12-31`, revenue: Math.round(revenue), operatingIncome: Math.round(revenue * margin) };
+    revenue *= growth;
+    margin += (r() - 0.4) * 0.06;
+    return y;
+  });
+  return summarize(region === "in" ? "INR" : "USD", years)!;
+}
+
 export function mockTop(region: Region = "us"): CategoryTop[] {
   return categoriesFor(region).map((c) => {
-    if (region === "in") {
-      const top = c.tickers.map((s) => mockQuote(s, region)).sort((a, b) => b.changePct - a.changePct).slice(0, 5);
-      return { id: c.id, name: c.name, emoji: c.emoji, top };
-    }
-    const rated = c.tickers
-      .map((s) => {
-        const score = +(seeded(s + "r")() * 3.2 - 1.2).toFixed(2);
-        const idx = score >= 1.2 ? 0 : score >= 0.5 ? 1 : score > -0.5 ? 2 : score > -1.2 ? 3 : 4;
-        return { ...mockQuote(s), rating: { label: LABELS[idx], score, analysts: 20 + Math.round(score * 5 + 10) } };
-      })
-      .sort((a, b) => b.rating.score - a.rating.score);
-    const buy = rated.slice(0, 3);
-    const sell = rated.slice(3).slice(-2).reverse();
-    return { id: c.id, name: c.name, emoji: c.emoji, top: [...buy, ...sell], picks: { buy, sell } };
+    const rating = (s: string) => {
+      const score = +(seeded(s + "r")() * 3.2 - 1.2).toFixed(2);
+      const idx = score >= 1.2 ? 0 : score >= 0.5 ? 1 : score > -0.5 ? 2 : score > -1.2 ? 3 : 4;
+      return { label: LABELS[idx], score, analysts: 20 + Math.round(score * 5 + 10) };
+    };
+    const ranked = rankByFundamentals(
+      c.tickers,
+      (s) => mockFundamentals(s, region),
+      region === "us" ? (s) => rating(s).score : undefined,
+    ).slice(0, 5);
+    const top = ranked.map(({ item, score }) => ({
+      ...mockQuote(item, region),
+      rating: region === "us" ? rating(item) : undefined,
+      fundamentals: { ...mockFundamentals(item, region), score },
+    }));
+    return { id: c.id, name: c.name, emoji: c.emoji, top };
   });
 }
 
@@ -74,6 +92,7 @@ export function mockCompany(symbol: string, region: Region = "us"): CompanyDetai
     peRatio: +(10 + r() * 50).toFixed(1),
     cash: 1e9 + r() * 6e10,
     cashAsOf: "latest filing",
+    fundamentals: mockFundamentals(symbol, region),
     history: mockHistory(symbol, q.price),
     news: [
       { headline: `${symbol} sample headline: quarterly results beat estimates`, source: "Sample", url: "#", datetime: Date.now() / 1000 },

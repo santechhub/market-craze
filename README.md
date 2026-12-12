@@ -4,10 +4,10 @@ A mobile-first stock app (installable PWA) for iPhone and Android. No App Store 
 
 **What it does**
 
-- **Sectors:** top 5 movers today in AI, Data Storage & Data Centers, Energy, Cyber Security, Defense, Real Estate, E-commerce and IT Services, with live prices.
-- **Company page:** 1-year price chart (1M / 3M / 6M / 1Y), P/E ratio, cash reserves, market cap, company profile and history, latest news.
+- **Sectors:** top 5 per sector (AI, Data Storage & Data Centers, Energy, Cyber Security, Defense, Real Estate, E-commerce, Gaming, IT Services), ranked mainly on the last 3 fiscal years of sales (revenue) and operating profit, with live prices. See `src/lib/score.ts` for the weights: 3-year sales 25%, sales growth 20%, 3-year operating profit 25%, profit trend 10%, operating margin 10%, analyst consensus 10% (US).
+- **Company page:** 1-year price chart (1M / 3M / 6M / 1Y), P/E ratio, cash reserves, market cap, a 3-year sales and operating profit table with a plain-language summary, company profile and history, latest news.
 - **6–12 month outlook:** an AI estimate written from the company's recent news and market headlines, with price ranges, drivers, risks, and a Buy candidate / Hold / Consider selling signal.
-- **Watchlist:** star any company or add any US ticker. Stocks are sorted by signal so you can see what to consider buying and what to consider giving up. Saved on the device.
+- **Watchlist:** star any company or add any US ticker. Stocks are ranked the same way (3-year sales and operating profit first, AI signal as a minor factor), and each shows a short 3-year summary. Saved on the device.
 
 > Outlooks and signals are AI-generated estimates for information only. They are not financial advice.
 
@@ -26,8 +26,9 @@ On Android, open the link in **Chrome** and tap **⬇ Install** (or ⋮ → Add 
 | App | React + TypeScript + Vite, `vite-plugin-pwa` (offline cache, home-screen install) |
 | Chart | Recharts |
 | API | Vercel Functions in `api/` that hide the keys and cache responses |
-| Prices, P/E, news | [Finnhub](https://finnhub.io) (free tier) |
-| 1-year history, description, cash | [Financial Modeling Prep](https://site.financialmodelingprep.com) (free tier) |
+| Prices, P/E, news, 3-year sales and operating profit (SEC filings) | [Finnhub](https://finnhub.io) (free tier) |
+| 1-year history; financials for foreign filers and India | Yahoo Finance public chart and fundamentals endpoints (no key) |
+| Description, cash; fallback price history | [Financial Modeling Prep](https://site.financialmodelingprep.com) (free tier; history only for its ~87 sample tickers) |
 | Outlook | Claude Haiku via the Anthropic API (well under 1¢ per outlook), cached 12 h per stock |
 
 Without keys (or when running `npm run dev`), the app shows clearly-labelled **sample data** so you can try the UI.
@@ -60,4 +61,4 @@ npm run build
 
 ## Free-tier limits
 
-Finnhub allows 60 calls/minute. The sector list uses ~56 quote calls and is cached for 5 minutes at the CDN, so it stays well inside the limit. FMP's free tier allows 250 calls/day; company fundamentals are cached for 12 hours.
+Finnhub allows 60 calls/minute. Analyst ratings (`/api/ratings`) and annual financials (`/api/fundamentals`) are fetched at about one call per second and cached at the CDN for a day, so the very first sector load after a deploy can take 2–3 minutes; after that it is instant. The sector list then needs ~45 quote calls and is cached for 5 minutes. FMP's free tier allows 250 calls/day; company fundamentals are cached for 12 hours.

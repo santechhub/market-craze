@@ -283,9 +283,19 @@ h3 { font-size: 14px; margin: 8px 0 4px; }
 .install-hint { width: 100%; color: var(--muted); }
 .seg.region { background: var(--line); }
 
-/* Analyst picks */
-.pick-head { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 0 0; }
+/* Analyst consensus badge */
 .rating { font-size: 11px; font-weight: 700; margin-top: 2px; }
 .r-strongbuy, .r-buy { color: var(--up); }
 .r-sell, .r-strongsell { color: var(--down); }
 .r-hold { color: var(--muted); }
+
+/* 3-year sales and operating profit */
+.fin-line { color: var(--ink); opacity: 0.85; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.fin-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; margin: 8px 0; }
+.fin-table th, .fin-table td { padding: 6px 0; text-align: right; border-bottom: 1px solid var(--line); }
+.fin-table th:first-child, .fin-table td:first-child { text-align: left; }
+.fin-table th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.fin-summary { margin: 8px 0 0; }
+.score { font-size: 11px; font-weight: 700; color: var(--accent); }
+.chart-empty { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 24px; }
+.watch-fin { margin: 0 0 6px 32px; }
