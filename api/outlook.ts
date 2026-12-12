@@ -39,7 +39,8 @@ const SCHEMA = {
 
 const SYSTEM = `You are an equity research assistant inside a consumer stock app.
 Given a company's recent price data, fundamentals, and the latest company and market news, estimate a 6-month and 12-month price range and an overall stance.
-Ground every driver and risk in the supplied news or numbers; do not invent events. If the news is thin, say so and use "low" confidence with wider ranges.
+Ground every driver and risk in the supplied news or numbers; do not invent events.
+Weigh the multi-year trend in revenue (sales) and operating profit heavily: sustained growth in both supports a better outlook, shrinking sales or operating losses a weaker one. If the news is thin, say so and use "low" confidence with wider ranges.
 "signal" is a simple label for a watchlist: "buy" if the outlook is clearly favourable, "sell" if clearly unfavourable (the user may want to consider giving it up), otherwise "hold".
 Users see this as an informational estimate, not financial advice. Keep drivers and risks to 2-4 short items each.`;
 
@@ -61,6 +62,12 @@ async function generate(symbol: string, region: "us" | "in", category?: string):
     `Price: ${cur}${c.price.toFixed(2)} (today ${c.changePct.toFixed(2)}%), 1-year change: ${yearChange}%`,
     closes.length ? `1-year low/high: ${cur}${Math.min(...closes).toFixed(2)} / ${cur}${Math.max(...closes).toFixed(2)}` : "",
     `P/E (TTM): ${c.peRatio ?? "n/a"}; cash and short-term investments: ${c.cash ?? "n/a"}; market cap: ${c.marketCap ?? "n/a"}`,
+    c.fundamentals
+      ? `Last ${c.fundamentals.years.length} fiscal years (${c.fundamentals.currency}): ` +
+        c.fundamentals.years
+          .map((y) => `FY${y.end.slice(0, 4)} revenue ${y.revenue}, operating income ${y.operatingIncome ?? "n/a"}`)
+          .join("; ")
+      : "",
     "",
     "Recent company news (newest first):",
     ...c.news.slice(0, 15).map((n) => `- ${new Date(n.datetime * 1000).toISOString().slice(0, 10)}: ${n.headline}`),

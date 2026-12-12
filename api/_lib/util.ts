@@ -1,13 +1,16 @@
 // Shared helpers for the serverless API (Vercel Functions, Web Request/Response style).
 
-const memo = new Map<string, { at: number; value: unknown }>();
+const memo = new Map<string, { at: number; value: unknown; ttl: number }>();
 
-/** In-memory cache per warm function instance. The CDN cache (Cache-Control) does the heavy lifting. */
-export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
-  const hit = memo.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
+/**
+ * In-memory cache per warm function instance. The CDN cache (Cache-Control) does the heavy lifting.
+ * ttlMs can depend on the value, e.g. keep an empty answer only briefly.
+ */
+export async function cached<T>(key: string, ttlMs: number | ((v: T) => number), fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key) as { at: number; value: T; ttl: number } | undefined;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value;
   const value = await fn();
-  memo.set(key, { at: Date.now(), value });
+  memo.set(key, { at: Date.now(), value, ttl: typeof ttlMs === "function" ? ttlMs(value) : ttlMs });
   return value;
 }
 
@@ -74,6 +77,30 @@ export async function finnhub<T>(path: string, params: Record<string, string>, g
 
 export const fmp = <T>(path: string, params: Record<string, string>) =>
   getJson<T>(`${FMP}${path}?${new URLSearchParams({ ...params, apikey: env("FMP_API_KEY") })}`);
+
+/** Yahoo Finance's public chart/fundamentals endpoints need a browser-like user agent. */
+const YAHOO_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+export async function yahoo<T>(path: string, params: Record<string, string>): Promise<T> {
+  let last: unknown;
+  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+    try {
+      const res = await fetch(`https://${host}${path}?${new URLSearchParams(params)}`, {
+        headers: { accept: "application/json", "user-agent": YAHOO_UA },
+      });
+      if (!res.ok) throw new UpstreamError(res.status, host);
+      return (await res.json()) as T;
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
+
+/** Yahoo symbol: BRK.B -> BRK-B in the US, RELIANCE -> RELIANCE.NS in India. */
+export const yahooSymbol = (symbol: string, region: "us" | "in") =>
+  region === "in" ? `${symbol}.NS` : symbol.replace(/\./g, "-");
 
 export function json(body: unknown, cacheSeconds: number) {
   return Response.json(body, {
