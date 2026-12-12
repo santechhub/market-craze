@@ -20,7 +20,7 @@ interface Instrument {
 /** NSE equity symbol -> { key, name }, built from Upstox's public instrument list (cached 24h). */
 export function instruments() {
   return cached("upstox:instruments", 24 * 3600_000, async () => {
-    const res = await fetch(INSTRUMENTS);
+    const res = await fetch(INSTRUMENTS, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new HttpError(502, `Upstox instruments returned ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     let text: string;
@@ -43,6 +43,7 @@ export function instruments() {
 async function upstox<T>(path: string): Promise<T> {
   const res = await fetch(`${UPSTOX}${path}`, {
     headers: { accept: "application/json", authorization: `Bearer ${env("UPSTOX_ACCESS_TOKEN")}` },
+    signal: AbortSignal.timeout(10_000),
   });
   if (res.status === 401) throw new HttpError(503, "Upstox token is invalid or expired");
   if (!res.ok) throw new HttpError(502, `Upstox returned ${res.status}`);
@@ -102,6 +103,7 @@ async function wikipedia(name: string) {
   const title = encodeURIComponent(name.replace(/\s*\(.*\)\s*/, "").replace(/ /g, "_"));
   const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${title}`, {
     headers: { "user-agent": "market-craze/1.0" },
+    signal: AbortSignal.timeout(6_000),
   });
   if (!res.ok) return null;
   const j = (await res.json()) as { extract?: string; type?: string; content_urls?: { desktop?: { page?: string } } };
@@ -113,7 +115,7 @@ async function wikipedia(name: string) {
 export async function newsIn(query: string, limit = 15): Promise<NewsItem[]> {
   return cached(`gnews:${query}`, 15 * 60_000, async () => {
     const url = `https://news.google.com/rss/search?${new URLSearchParams({ q: `${query} when:14d`, hl: "en-IN", gl: "IN", ceid: "IN:en" })}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(6_000) });
     if (!res.ok) return [];
     const xml = await res.text();
     const tag = (block: string, t: string) =>

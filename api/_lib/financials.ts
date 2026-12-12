@@ -117,11 +117,22 @@ async function fromYahoo(symbol: string, region: Region): Promise<Fundamentals |
  * Last 3 fiscal years. null when no source has them. Cached 24h (a few minutes if missing).
  * gapMs spaces Finnhub calls: ~1050 for big batches keeps under the free 60 calls/minute.
  */
-export function financials(symbol: string, region: Region, gapMs = 80): Promise<Fundamentals | null> {
+export function financials(
+  symbol: string,
+  region: Region,
+  gapMs = 80,
+  yahooFirst = false,
+): Promise<Fundamentals | null> {
   return cached(
     `fin:${region}:${symbol}`,
     (v) => (v ? 24 * 3600_000 : 10 * 60_000),
     async () => {
+      if (region === "us" && yahooFirst) {
+        // Batch mode: Yahoo has no per-minute cap, which leaves Finnhub's 60 calls/minute for ratings and quotes.
+        const y = await fromYahoo(symbol, region).catch(() => null);
+        if (y && y.years.length >= 2) return y;
+        return (await fromFinnhub(symbol, gapMs).catch(() => null)) ?? y;
+      }
       if (region === "us") {
         const f = await fromFinnhub(symbol, gapMs).catch(() => null);
         if (f && f.years.length >= 2) return f;

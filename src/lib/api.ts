@@ -9,7 +9,9 @@ export interface Result<T> {
 
 async function getJson<T>(url: string): Promise<T> {
   const sep = url.includes("?") ? "&" : "?";
-  const res = await fetch(getRegion() === "in" ? `${url}${sep}region=in` : url);
+  const res = await fetch(getRegion() === "in" ? `${url}${sep}region=in` : url, {
+    signal: AbortSignal.timeout(45_000),
+  });
   if (!res.ok || !res.headers.get("content-type")?.includes("json")) {
     throw new Error(`${url} -> ${res.status}`);
   }

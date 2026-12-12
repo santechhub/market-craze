@@ -10,15 +10,17 @@ interface FinnhubQuote {
   dp: number | null; // % change
 }
 
-// Cold start can fetch ratings (~75 s) and then financials (~75 s) at Finnhub's free pace.
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 const lastGood: Record<string, { at: number; data: CategoryTop[] }> = {};
 
-/** Our own CDN-cached endpoints (/api/ratings, /api/fundamentals), so this stays fast after the first call. */
+/**
+ * Our own CDN-cached endpoints (/api/ratings, /api/fundamentals). When their cache is cold they take
+ * a minute or more, so wait at most a few seconds and rank with what we have; they keep filling in.
+ */
 async function own<T>(req: Request, path: string, fallback: T): Promise<T> {
   try {
-    const res = await fetch(new URL(path, req.url));
+    const res = await fetch(new URL(path, req.url), { signal: AbortSignal.timeout(9_000) });
     if (!res.ok) throw new Error(`${path} returned ${res.status}`);
     return (await res.json()) as T;
   } catch (e) {
@@ -78,10 +80,10 @@ export const GET = handle(async (req) => {
     return json(data, 120);
   }
 
-  // Sequential on purpose: both use Finnhub's 60 calls/minute when the CDN copy is cold.
-  const ratings = await own<Record<string, Rating>>(req, "/api/ratings", {});
-  const fin = await own<Record<string, Fundamentals>>(req, "/api/fundamentals", {});
-  if (!Object.keys(fin).length && !Object.keys(ratings).length) throw new Error("No financials or ratings available");
+  const [ratings, fin] = await Promise.all([
+    own<Record<string, Rating>>(req, "/api/ratings", {}),
+    own<Record<string, Fundamentals>>(req, "/api/fundamentals", {}),
+  ]);
   const picks = pick(CATEGORIES, fin, ratings);
 
   const symbols = [...new Set(picks.flatMap((p) => p.ranked.map((r) => r.item)))];
@@ -118,8 +120,8 @@ export const GET = handle(async (req) => {
   }));
 
   // Only cache a complete answer for long; retry soon if some quotes were missing.
-  const complete = bySymbol.size === symbols.length && Object.keys(fin).length > 0;
+  const complete = bySymbol.size === symbols.length && Object.keys(fin).length > 0 && Object.keys(ratings).length > 0;
   if (complete) lastGood.us = { at: Date.now(), data };
   else console.warn(`top: ${symbols.length - bySymbol.size} quotes missing (${firstError})`);
-  return json(data, complete ? 300 : 20);
+  return json(data, complete ? 300 : 30);
 });

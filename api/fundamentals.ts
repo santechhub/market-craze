@@ -5,7 +5,8 @@ import { handle, json, pool, regionParam } from "./_lib/util.js";
 
 // Annual figures change a few times a year, so the CDN keeps this for a day
 // and serves the old copy for up to a week while it refreshes.
-export const maxDuration = 180;
+export const maxDuration = 60;
+const BUDGET_MS = 40_000;
 
 // GET /api/fundamentals                -> every sector stock in the region
 // GET /api/fundamentals?symbols=A,B,C  -> just these (watchlist, max 30)
@@ -18,10 +19,20 @@ export const GET = handle(async (req) => {
     : null;
   const symbols = requested ?? [...new Set(categoriesFor(region).flatMap((c) => c.tickers))];
   const big = symbols.length > 30;
-  const entries = await pool(symbols, big ? 2 : 4, async (s) => [s, await financials(s, region, big ? 1050 : 250)] as const);
+  // Stop starting new lookups after the budget; finished ones stay cached in this instance,
+  // so the next call (30 s later from /api/top) carries on where this one stopped.
+  const start = Date.now();
+  let skipped = 0;
+  const entries = await pool(symbols, 4, async (s) => {
+    if (Date.now() - start > BUDGET_MS) {
+      skipped++;
+      return [s, null] as const;
+    }
+    return [s, await financials(s, region, big ? 1050 : 250, big)] as const;
+  });
   const out: Record<string, Fundamentals> = {};
   for (const [s, f] of entries) if (f) out[s] = f;
 
-  const complete = Object.keys(out).length >= symbols.length * 0.8;
-  return complete ? json(out, 86400) : json(out, 600);
+  const complete = !skipped && Object.keys(out).length >= symbols.length * 0.8;
+  return json(out, complete ? 86400 : 60);
 });

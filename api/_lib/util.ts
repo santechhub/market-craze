@@ -39,7 +39,7 @@ export class UpstreamError extends HttpError {
 }
 
 export async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { accept: "application/json" } });
+  const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new UpstreamError(res.status, new URL(url).host);
   return res.json() as Promise<T>;
 }
@@ -88,6 +88,7 @@ export async function yahoo<T>(path: string, params: Record<string, string>): Pr
     try {
       const res = await fetch(`https://${host}${path}?${new URLSearchParams(params)}`, {
         headers: { accept: "application/json", "user-agent": YAHOO_UA },
+        signal: AbortSignal.timeout(6_000), // never let a slow Yahoo response hold up a page
       });
       if (!res.ok) throw new UpstreamError(res.status, host);
       return (await res.json()) as T;
