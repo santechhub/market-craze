@@ -171,6 +171,7 @@ export async function diagnose(symbol: string, region: Region) {
           run("finnhub financials-reported", () => fromFinnhub(symbol, 80)),
           run("finnhub basic financials", () => fromFinnhubMetric(symbol, 80)),
           run("fmp chart", () => historyFmp(symbol)),
+          run("stooq chart", () => historyStooq(symbol)),
         ]
       : []),
   ]);
@@ -247,12 +248,36 @@ async function historyFmp(symbol: string): Promise<PricePoint[]> {
     .filter((b) => b.close > 0);
 }
 
+/**
+ * Stooq's free daily CSV (no key). Used when Yahoo rate-limits the server (HTTP 429) and the
+ * stock isn't on FMP's free plan, which otherwise left the chart and buy price blank.
+ */
+async function historyStooq(symbol: string): Promise<PricePoint[]> {
+  const s = `${symbol.toLowerCase().replace(/\./g, "-")}.us`;
+  const from = isoDaysAgo(366).replace(/-/g, "");
+  const res = await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(s)}&i=d&d1=${from}`, {
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!res.ok) throw new Error(`stooq returned ${res.status}`);
+  const text = await res.text();
+  if (!text.startsWith("Date,")) throw new Error(`stooq: ${text.slice(0, 60).trim() || "no data"}`);
+  return text
+    .trim()
+    .split("\n")
+    .slice(1)
+    .map((line) => {
+      const [date, , , , close] = line.split(",");
+      return { date, close: Number(close) };
+    })
+    .filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.close > 0);
+}
+
 const tidy = (pts: PricePoint[]) => {
   const byDate = new Map(pts.map((p) => [p.date, p]));
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 };
 
-/** US 1-year history: Yahoo first, FMP as a fallback. Cached 6h, or 1 min if empty. */
+/** US 1-year history: Yahoo first, then FMP, then Stooq. Cached 6h, or 1 min if empty. */
 export function historyUs(symbol: string): Promise<PricePoint[]> {
   return cached(
     `hist:us:${symbol}`,
@@ -261,7 +286,9 @@ export function historyUs(symbol: string): Promise<PricePoint[]> {
       const y = await historyYahoo(symbol, "us").catch(() => []);
       if (y.length > 20) return tidy(y);
       const f = await historyFmp(symbol).catch(() => []);
-      return tidy(f.length > y.length ? f : y);
+      if (f.length > 20) return tidy(f);
+      const s = await historyStooq(symbol).catch(() => []);
+      return tidy([y, f, s].sort((a, b) => b.length - a.length)[0]);
     },
   );
 }
