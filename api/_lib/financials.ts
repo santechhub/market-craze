@@ -6,7 +6,7 @@
 // price history for ~87 sample tickers, which is why most charts used to come back empty.
 import type { FiscalYear, Fundamentals, PricePoint } from "../../src/lib/types.js";
 import { summarize } from "../../src/lib/score.js";
-import { cached, finnhub, fmp, isoDaysAgo, yahoo, yahooSymbol } from "./util.js";
+import { cached, env, finnhub, fmp, isoDaysAgo, yahoo, yahooSymbol } from "./util.js";
 
 type Region = "us" | "in";
 
@@ -171,7 +171,7 @@ export async function diagnose(symbol: string, region: Region) {
           run("finnhub financials-reported", () => fromFinnhub(symbol, 80)),
           run("finnhub basic financials", () => fromFinnhubMetric(symbol, 80)),
           run("fmp chart", () => historyFmp(symbol)),
-          run("stooq chart", () => historyStooq(symbol)),
+          run("tiingo chart", () => historyTiingo(symbol)),
         ]
       : []),
   ]);
@@ -248,28 +248,25 @@ async function historyFmp(symbol: string): Promise<PricePoint[]> {
     .filter((b) => b.close > 0);
 }
 
+interface TiingoBar {
+  date: string;
+  close?: number;
+}
+
 /**
- * Stooq's free daily CSV (no key). Used when Yahoo rate-limits the server (HTTP 429) and the
- * stock isn't on FMP's free plan, which otherwise left the chart and buy price blank.
+ * Tiingo's free daily prices (needs TIINGO_API_KEY). Used when Yahoo rate-limits the server
+ * (HTTP 429) and the stock isn't on FMP's free plan, which otherwise left the chart and buy price blank.
  */
-async function historyStooq(symbol: string): Promise<PricePoint[]> {
-  const s = `${symbol.toLowerCase().replace(/\./g, "-")}.us`;
-  const from = isoDaysAgo(366).replace(/-/g, "");
-  const res = await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(s)}&i=d&d1=${from}`, {
-    signal: AbortSignal.timeout(6_000),
-  });
-  if (!res.ok) throw new Error(`stooq returned ${res.status}`);
-  const text = await res.text();
-  if (!text.startsWith("Date,")) throw new Error(`stooq: ${text.slice(0, 60).trim() || "no data"}`);
-  return text
-    .trim()
-    .split("\n")
-    .slice(1)
-    .map((line) => {
-      const [date, , , , close] = line.split(",");
-      return { date, close: Number(close) };
-    })
-    .filter((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.date) && p.close > 0);
+async function historyTiingo(symbol: string): Promise<PricePoint[]> {
+  const token = env("TIINGO_API_KEY");
+  const t = symbol.toLowerCase().replace(/\./g, "-");
+  const url = `https://api.tiingo.com/tiingo/daily/${encodeURIComponent(t)}/prices?${new URLSearchParams({ startDate: isoDaysAgo(366), token })}`;
+  const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6_000) });
+  if (!res.ok) throw new Error(`tiingo returned ${res.status}`);
+  const bars = (await res.json()) as TiingoBar[];
+  return (Array.isArray(bars) ? bars : [])
+    .map((b) => ({ date: b.date.slice(0, 10), close: b.close ?? 0 }))
+    .filter((b) => b.close > 0);
 }
 
 const tidy = (pts: PricePoint[]) => {
@@ -277,7 +274,7 @@ const tidy = (pts: PricePoint[]) => {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 };
 
-/** US 1-year history: Yahoo first, then FMP, then Stooq. Cached 6h, or 1 min if empty. */
+/** US 1-year history: Yahoo first, then FMP, then Tiingo. Cached 6h, or 1 min if empty. */
 export function historyUs(symbol: string): Promise<PricePoint[]> {
   return cached(
     `hist:us:${symbol}`,
@@ -287,7 +284,7 @@ export function historyUs(symbol: string): Promise<PricePoint[]> {
       if (y.length > 20) return tidy(y);
       const f = await historyFmp(symbol).catch(() => []);
       if (f.length > 20) return tidy(f);
-      const s = await historyStooq(symbol).catch(() => []);
+      const s = await historyTiingo(symbol).catch(() => []);
       return tidy([y, f, s].sort((a, b) => b.length - a.length)[0]);
     },
   );
