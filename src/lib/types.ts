@@ -91,6 +91,17 @@ export interface CompanyDetail {
   /** Wall Street consensus now and about 3 months ago (US only). */
   ratingNow?: Rating | null;
   rating3mAgo?: Rating | null;
+  /** Earnings per share over the last 12 months (US only). */
+  epsTTM?: number | null;
+  /** The company's own year-end P/E ratios, newest first, up to 5 years. */
+  peHistory?: number[];
+  /** Total debt divided by shareholders' equity. */
+  debtToEquity?: number | null;
+  /** Average daily volume (millions of shares) over 10 days and 3 months. */
+  avgVolume10d?: number | null;
+  avgVolume3m?: number | null;
+  /** Last quarters' reported earnings per share against the estimate, newest first. */
+  earningsHistory?: { period: string; actual: number; estimate: number }[];
   /** Average analyst 12-month price target (only when the data source provides it). */
   analystTarget?: { mean: number; low: number | null; high: number | null } | null;
   history: PricePoint[];

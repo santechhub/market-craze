@@ -19,7 +19,24 @@ interface FhQuote {
   dp: number | null;
 }
 interface FhMetric {
-  metric?: { peTTM?: number; peBasicExclExtraTTM?: number; peExclExtraTTM?: number };
+  metric?: {
+    peTTM?: number;
+    peBasicExclExtraTTM?: number;
+    peExclExtraTTM?: number;
+    epsTTM?: number;
+    epsExclExtraItemsTTM?: number;
+    epsBasicExclExtraItemsTTM?: number;
+    "totalDebt/totalEquityQuarterly"?: number;
+    "totalDebt/totalEquityAnnual"?: number;
+    "10DayAverageTradingVolume"?: number;
+    "3MonthAverageTradingVolume"?: number;
+  };
+  series?: { annual?: { pe?: { period: string; v: number }[] } };
+}
+interface FhEarningsResult {
+  period: string;
+  actual: number | null;
+  estimate: number | null;
 }
 interface FhNews {
   headline: string;
@@ -65,7 +82,7 @@ const safe = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 export async function loadCompany(symbol: string, withHistory = true): Promise<CompanyDetail> {
   // Slow-changing fields: cache 12h.
   const base = await cached(`base:${symbol}`, 12 * 3600_000, async () => {
-    const [profile, metric, fmpProfile, balance, earnings, recs, target] = await Promise.all([
+    const [profile, metric, fmpProfile, balance, earnings, recs, target, results] = await Promise.all([
       safe(finnhub<FhProfile>("/stock/profile2", { symbol }), {} as FhProfile),
       safe(finnhub<FhMetric>("/stock/metric", { symbol, metric: "all" }), {} as FhMetric),
       safe(fmp<FmpProfile[]>("/profile", { symbol }), [] as FmpProfile[]),
@@ -74,6 +91,7 @@ export async function loadCompany(symbol: string, withHistory = true): Promise<C
       safe(finnhub<FhEarnings>("/calendar/earnings", { symbol, from: isoDaysAgo(0), to: isoDaysAhead(150) }), {} as FhEarnings),
       safe(finnhub<FhRec[]>("/stock/recommendation", { symbol }), [] as FhRec[]),
       safe(fmp<FmpTarget[]>("/price-target-consensus", { symbol }), [] as FmpTarget[]),
+      safe(finnhub<FhEarningsResult[]>("/stock/earnings", { symbol, limit: "4" }), [] as FhEarningsResult[]),
     ]);
     const next = [...(earnings.earningsCalendar ?? [])].sort((a, b) => a.date.localeCompare(b.date))[0];
     const recsSorted = (Array.isArray(recs) ? recs : []).sort((a, b) => b.period.localeCompare(a.period));
@@ -96,6 +114,19 @@ export async function loadCompany(symbol: string, withHistory = true): Promise<C
       nextEarnings: next ? { date: next.date, epsEstimate: next.epsEstimate ?? null } : null,
       ratingNow: recsSorted[0] ? toRating(recsSorted[0]) : null,
       rating3mAgo: recsSorted[3] ? toRating(recsSorted[3]) : null,
+      epsTTM: m.epsTTM ?? m.epsExclExtraItemsTTM ?? m.epsBasicExclExtraItemsTTM ?? null,
+      // The company's own year-end P/E for the last 5 years, newest first.
+      peHistory: (metric.series?.annual?.pe ?? [])
+        .slice()
+        .sort((a, b) => b.period.localeCompare(a.period))
+        .slice(0, 5)
+        .map((p) => p.v),
+      debtToEquity: m["totalDebt/totalEquityQuarterly"] ?? m["totalDebt/totalEquityAnnual"] ?? null,
+      avgVolume10d: m["10DayAverageTradingVolume"] ?? null,
+      avgVolume3m: m["3MonthAverageTradingVolume"] ?? null,
+      earningsHistory: (Array.isArray(results) ? results : [])
+        .filter((r) => r.actual != null && r.estimate != null)
+        .map((r) => ({ period: r.period, actual: r.actual!, estimate: r.estimate! })),
       analystTarget: t?.targetConsensus
         ? { mean: t.targetConsensus, low: t.targetLow ?? null, high: t.targetHigh ?? null }
         : null,

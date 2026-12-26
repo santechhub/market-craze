@@ -314,3 +314,4 @@ h3 { font-size: 14px; margin: 8px 0 4px; }
 
 .plan-facts { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 6px; }
 .plan-facts li { display: flex; flex-direction: column; }
+.mid-price { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }

@@ -97,6 +97,12 @@ export function mockCompany(symbol: string, region: Region = "us"): CompanyDetai
       nextEarnings: { date: new Date(Date.now() + 38 * 86400_000).toISOString().slice(0, 10), epsEstimate: +(r() * 5).toFixed(2) },
       ratingNow: { label: "Buy" as const, score: 0.9, analysts: 40 },
       rating3mAgo: { label: "Hold" as const, score: 0.4, analysts: 38 },
+      epsTTM: +(q.price / (18 + r() * 20)).toFixed(2),
+      peHistory: [24, 28, 31, 22, 26].map((v) => v + Math.round(r() * 6)),
+      debtToEquity: +(r() * 2.5).toFixed(2),
+      avgVolume10d: 30 + r() * 20,
+      avgVolume3m: 35,
+      earningsHistory: [0, 1, 2, 3].map((i) => ({ period: `2026-0${9 - i * 3}-30`, actual: 1 + r(), estimate: 1.2 })),
     }),
     history: mockHistory(symbol, q.price),
     news: [

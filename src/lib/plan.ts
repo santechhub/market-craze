@@ -26,7 +26,7 @@ export interface Plan {
   support: number;
   /** Stop-loss just under the support. */
   stop: number;
-  /** Exit target: the 200-day average or the 1-year high, whichever is the first clear level above. Null when the stock is at its high. */
+  /** Exit target (resistance): the 3-month high, 200-day average or 1-year high, whichever is the first clear level above. Null when the stock is at its high. */
   exit: number | null;
   exitWhy: string;
   entries: Entry[];
@@ -50,10 +50,12 @@ export function threeMonthPlan(history: PricePoint[], price: number): Plan | nul
   const ma200 = closes.length >= 200 ? avg(closes.slice(-200)) : null;
   const support = Math.min(...closes.slice(-63));
   const high1y = Math.max(...closes);
+  const high3m = Math.max(...closes.slice(-63));
   const stop = Math.min(support, price) * 0.99;
 
   // First clear level at least 3% above today's price.
   const above = [
+    { p: high3m, why: "the 3-month high" },
     ...(ma200 ? [{ p: ma200, why: "the 200-day average" }] : []),
     { p: high1y, why: "the 1-year high" },
   ]
