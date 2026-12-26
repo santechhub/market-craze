@@ -1,5 +1,6 @@
 import { mockCompany, mockFundamentals, mockOutlook, mockQuote, mockTop } from "./mock";
 import { getRegion } from "./region";
+import { getSectors } from "./sectors";
 import { buyLevel, type BuyLevel } from "./buyPrice";
 import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, PricePoint, Quote } from "./types";
 
@@ -61,7 +62,13 @@ async function withFallback<T>(live: () => Promise<T>, sample: () => T): Promise
   }
 }
 
-export const fetchTop = () => withFallback(() => getJson<CategoryTop[]>("/api/top"), () => mockTop(getRegion()));
+export const fetchTop = () => {
+  const ids = getSectors();
+  return withFallback(
+    () => getJson<CategoryTop[]>(`/api/top?cats=${ids.join(",")}`),
+    () => mockTop(getRegion()).filter((c) => ids.includes(c.id)),
+  );
+};
 
 export const fetchCompany = (symbol: string) =>
   withFallback(

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchTop } from "../lib/api";
 import { loadBuyPrices } from "../lib/buyPrices";
 import type { BuyLevel } from "../lib/buyPrice";
@@ -8,6 +8,8 @@ import { shortSummary } from "../lib/score";
 import type { CategoryTop, Quote } from "../lib/types";
 import { setRegion, useRegion } from "../lib/region";
 import { useWatchlist } from "../lib/watchlist";
+import { toggleSector, useSectors } from "../lib/sectors";
+import { categoriesFor } from "../lib/categories";
 import InstallButton from "./InstallButton";
 import SampleBanner from "./SampleBanner";
 import Watchlist from "./Watchlist";
@@ -21,20 +23,25 @@ export default function Home({ tab }: { tab: Tab }) {
   const [buy, setBuy] = useState<Record<string, BuyLevel>>({});
   const list = useWatchlist();
   const region = useRegion();
+  const sectors = useSectors();
+  const asked = useRef(0);
 
-  const load = () =>
-    fetchTop().then((r) => {
+  const load = () => {
+    const ask = ++asked.current; // ignore an answer for sectors that have since changed
+    return fetchTop().then((r) => {
+      if (ask !== asked.current) return;
       setCats(r.data);
       setSample(r.sample);
       setUpdated(new Date());
     });
+  };
 
   useEffect(() => {
     setCats(null);
     load();
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
-  }, [region]);
+  }, [region, sectors]);
 
   // Buy prices move once a day, so load them once per set of stocks, not on every price refresh.
   const symbolKey = [...new Set(cats?.flatMap((c) => c.top.map((q) => q.symbol)) ?? [])].sort().join(",");
@@ -78,6 +85,23 @@ export default function Home({ tab }: { tab: Tab }) {
       ) : (
         <>
           {sample && <SampleBanner />}
+          <div className="sector-picker" role="group" aria-label="Sectors to show">
+            {/* shown sectors first, then the ones you can add */}
+            {[...categoriesFor(region)].sort((a, b) => +sectors.includes(b.id) - +sectors.includes(a.id)).map((c) => {
+              const on = sectors.includes(c.id);
+              return (
+                <button
+                  key={c.id}
+                  className={`sector-chip${on ? " on" : ""}`}
+                  aria-pressed={on}
+                  disabled={on && sectors.length === 1}
+                  onClick={() => toggleSector(c.id)}
+                >
+                  <span aria-hidden>{on ? "✓" : "+"}</span> {c.name}
+                </button>
+              );
+            })}
+          </div>
           {!cats && <p className="muted center">Loading markets…</p>}
           {cats?.map((c) => (
             <section key={c.id} className="card">
