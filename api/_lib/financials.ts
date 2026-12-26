@@ -251,6 +251,7 @@ async function historyFmp(symbol: string): Promise<PricePoint[]> {
 interface TiingoBar {
   date: string;
   close?: number;
+  adjClose?: number;
 }
 
 /**
@@ -285,7 +286,8 @@ async function fetchTiingo(symbol: string): Promise<PricePoint[]> {
   if (!res.ok) throw new Error(`tiingo returned ${res.status}`);
   const bars = (await res.json()) as TiingoBar[];
   return (Array.isArray(bars) ? bars : [])
-    .map((b) => ({ date: b.date.slice(0, 10), close: b.close ?? 0 }))
+    // Split-adjusted, like Yahoo's chart, so a stock split doesn't look like a crash.
+    .map((b) => ({ date: b.date.slice(0, 10), close: b.adjClose ?? b.close ?? 0 }))
     .filter((b) => b.close > 0);
 }
 
