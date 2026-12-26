@@ -93,6 +93,11 @@ export function mockCompany(symbol: string, region: Region = "us"): CompanyDetai
     cash: 1e9 + r() * 6e10,
     cashAsOf: "latest filing",
     fundamentals: mockFundamentals(symbol, region),
+    ...(region === "us" && {
+      nextEarnings: { date: new Date(Date.now() + 38 * 86400_000).toISOString().slice(0, 10), epsEstimate: +(r() * 5).toFixed(2) },
+      ratingNow: { label: "Buy" as const, score: 0.9, analysts: 40 },
+      rating3mAgo: { label: "Hold" as const, score: 0.4, analysts: 38 },
+    }),
     history: mockHistory(symbol, q.price),
     news: [
       { headline: `${symbol} sample headline: quarterly results beat estimates`, source: "Sample", url: "#", datetime: Date.now() / 1000 },

@@ -86,6 +86,13 @@ export interface CompanyDetail {
   cash?: number | null;
   cashAsOf?: string;
   fundamentals?: Fundamentals | null;
+  /** Next scheduled quarterly report (US only), with the expected earnings per share if known. */
+  nextEarnings?: { date: string; epsEstimate: number | null } | null;
+  /** Wall Street consensus now and about 3 months ago (US only). */
+  ratingNow?: Rating | null;
+  rating3mAgo?: Rating | null;
+  /** Average analyst 12-month price target (only when the data source provides it). */
+  analystTarget?: { mean: number; low: number | null; high: number | null } | null;
   history: PricePoint[];
   news: NewsItem[];
 }

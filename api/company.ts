@@ -2,6 +2,7 @@ import { NAMES } from "../src/lib/categories.js";
 import type { CompanyDetail, NewsItem } from "../src/lib/types.js";
 import { financials, historyUs } from "./_lib/financials.js";
 import { loadCompanyIn } from "./_lib/india.js";
+import { toRating } from "./ratings.js";
 import { cached, finnhub, fmp, handle, isoDaysAgo, json, regionParam, symbolParam, within } from "./_lib/util.js";
 
 interface FhProfile {
@@ -39,18 +40,44 @@ interface FmpBalance {
   cashAndCashEquivalents?: number;
 }
 
+interface FhEarnings {
+  earningsCalendar?: { date: string; epsEstimate: number | null }[];
+}
+interface FhRec {
+  period: string;
+  strongBuy: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  strongSell: number;
+}
+interface FmpTarget {
+  targetConsensus?: number;
+  targetLow?: number;
+  targetHigh?: number;
+}
+
+const isoDaysAhead = (days: number) => new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
+
 const safe = <T>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 
 /** withHistory=false skips the price history (the app loads the chart separately from /api/history). */
 export async function loadCompany(symbol: string, withHistory = true): Promise<CompanyDetail> {
   // Slow-changing fields: cache 12h.
   const base = await cached(`base:${symbol}`, 12 * 3600_000, async () => {
-    const [profile, metric, fmpProfile, balance] = await Promise.all([
+    const [profile, metric, fmpProfile, balance, earnings, recs, target] = await Promise.all([
       safe(finnhub<FhProfile>("/stock/profile2", { symbol }), {} as FhProfile),
       safe(finnhub<FhMetric>("/stock/metric", { symbol, metric: "all" }), {} as FhMetric),
       safe(fmp<FmpProfile[]>("/profile", { symbol }), [] as FmpProfile[]),
       safe(fmp<FmpBalance[]>("/balance-sheet-statement", { symbol, limit: "1" }), [] as FmpBalance[]),
+      // For the 3-month plan: next report date, analyst consensus trend and the average 12-month target.
+      safe(finnhub<FhEarnings>("/calendar/earnings", { symbol, from: isoDaysAgo(0), to: isoDaysAhead(150) }), {} as FhEarnings),
+      safe(finnhub<FhRec[]>("/stock/recommendation", { symbol }), [] as FhRec[]),
+      safe(fmp<FmpTarget[]>("/price-target-consensus", { symbol }), [] as FmpTarget[]),
     ]);
+    const next = [...(earnings.earningsCalendar ?? [])].sort((a, b) => a.date.localeCompare(b.date))[0];
+    const recsSorted = (Array.isArray(recs) ? recs : []).sort((a, b) => b.period.localeCompare(a.period));
+    const t = Array.isArray(target) ? target[0] : undefined;
     const p2 = fmpProfile[0] ?? {};
     const bs = balance[0] ?? {};
     const m = metric.metric ?? {};
@@ -66,6 +93,12 @@ export async function loadCompany(symbol: string, withHistory = true): Promise<C
       peRatio: m.peTTM ?? m.peBasicExclExtraTTM ?? m.peExclExtraTTM ?? null,
       cash: bs.cashAndShortTermInvestments ?? bs.cashAndCashEquivalents ?? null,
       cashAsOf: bs.date ? `as of ${bs.date}` : undefined,
+      nextEarnings: next ? { date: next.date, epsEstimate: next.epsEstimate ?? null } : null,
+      ratingNow: recsSorted[0] ? toRating(recsSorted[0]) : null,
+      rating3mAgo: recsSorted[3] ? toRating(recsSorted[3]) : null,
+      analystTarget: t?.targetConsensus
+        ? { mean: t.targetConsensus, low: t.targetLow ?? null, high: t.targetHigh ?? null }
+        : null,
     };
   });
 

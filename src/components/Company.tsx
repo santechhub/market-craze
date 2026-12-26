@@ -8,6 +8,7 @@ import { longSummary, money, pctText } from "../lib/score";
 import type { CompanyDetail, Fundamentals, Outlook, PricePoint } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import { buyZone } from "../lib/buyPrice";
+import { change, threeMonthPlan } from "../lib/plan";
 import { openInRobinhood, robinhoodWebUrl } from "../lib/robinhood";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
@@ -23,6 +24,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
   const [c, setC] = useState<CompanyDetail | null>(null);
   const [o, setO] = useState<Outlook | null>(null);
   const [history, setHistory] = useState<PricePoint[] | null>(null);
+  const [bench, setBench] = useState<PricePoint[] | null>(null);
   const [fin, setFin] = useState<Fundamentals | null>(null);
   const [sample, setSample] = useState(false);
   const [range, setRange] = useState(366);
@@ -42,6 +44,9 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
     fetchFundamental(symbol).then((r) => alive && setFin(r.data));
     // Chart data comes separately so the rest of the page doesn't wait for it.
     fetchHistory(symbol).then((r) => alive && setHistory(r.data));
+    // S&P 500 fund for "doing better or worse than the market" (US only; cached 6h on the server).
+    setBench(null);
+    if (region === "us" && symbol !== "SPY") fetchHistory("SPY").then((r) => alive && setBench(r.data));
     fetchCompany(symbol).then((r) => {
       if (!alive) return;
       setC(r.data);
@@ -188,7 +193,7 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             <Stat label="1Y range" value={rangeText(hist ?? [])} />
           </section>
 
-          {hist && <BuyPriceCard history={hist} price={c.price} />}
+          {hist && <BuyPriceCard history={hist} price={c.price} c={c} bench={bench} />}
 
           {(fin ?? c.fundamentals) && <FundamentalsCard f={(fin ?? c.fundamentals)!} />}
 
@@ -250,9 +255,26 @@ function rangeText(history: PricePoint[]) {
   return `${usd(Math.min(...closes))} – ${usd(Math.max(...closes))}`;
 }
 
-function BuyPriceCard({ history, price }: { history: PricePoint[]; price: number }) {
+function BuyPriceCard({
+  history,
+  price,
+  c,
+  bench,
+}: {
+  history: PricePoint[];
+  price: number;
+  c: CompanyDetail;
+  bench: PricePoint[] | null;
+}) {
   const z = useMemo(() => buyZone(history, price), [history, price]);
-  if (!z) return null;
+  const plan = useMemo(() => threeMonthPlan(history, price), [history, price]);
+  if (!z || !plan) return null;
+  const benchCloses = bench?.map((p) => p.close) ?? [];
+  const idx3 = change(benchCloses, 63);
+  const idx6 = change(benchCloses, 126);
+  const days = c.nextEarnings ? Math.round((Date.parse(c.nextEarnings.date) - Date.now()) / 86400_000) : null;
+  const ratio = (r: number | null) => (r == null ? "—" : `${r.toFixed(1)} : 1`);
+
   return (
     <section className="card">
       <h2>Suggested buy price</h2>
@@ -266,11 +288,106 @@ function BuyPriceCard({ history, price }: { history: PricePoint[]; price: number
         Buy zone {usd(z.low)} – {usd(z.high)}
       </p>
       <p className="small muted">{z.reason}</p>
+
+      <h3>For a 3-month hold</h3>
+      <ul className="plan-facts small">
+        <li>
+          <span className="muted">Trend</span>
+          {trendText(price, plan.ma50, plan.ma200)}
+        </li>
+        {plan.ret3m != null && (
+          <li>
+            <span className="muted">Vs market</span>
+            3 months {pct(plan.ret3m)}
+            {idx3 != null && ` (S&P 500 ${pct(idx3)})`}
+            {plan.ret6m != null && <> · 6 months {pct(plan.ret6m)}{idx6 != null && ` (S&P 500 ${pct(idx6)})`}</>}
+            {idx3 != null && (plan.ret3m >= idx3 ? ": doing better than the market" : ": doing worse than the market")}
+          </li>
+        )}
+        {c.nextEarnings && days != null && (
+          <li>
+            <span className="muted">Next earnings</span>
+            {new Date(c.nextEarnings.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+            {` (in ${days} days${days <= 92 ? ", inside a 3-month hold" : ""})`}
+            {c.nextEarnings.epsEstimate != null && ` · expected EPS ${usd(c.nextEarnings.epsEstimate)}`}
+          </li>
+        )}
+        {c.ratingNow && (
+          <li>
+            <span className="muted">Analysts</span>
+            {c.ratingNow.label} ({c.ratingNow.analysts})
+            {c.rating3mAgo &&
+              (c.ratingNow.score > c.rating3mAgo.score + 0.05
+                ? `, more positive than 3 months ago (${c.rating3mAgo.label})`
+                : c.ratingNow.score < c.rating3mAgo.score - 0.05
+                  ? `, less positive than 3 months ago (${c.rating3mAgo.label})`
+                  : ", about the same as 3 months ago")}
+          </li>
+        )}
+        {c.analystTarget && (
+          <li>
+            <span className="muted">12-month target</span>
+            Average {usd(c.analystTarget.mean)}
+            {c.analystTarget.low != null && c.analystTarget.high != null &&
+              ` (range ${usd(c.analystTarget.low)} – ${usd(c.analystTarget.high)})`}
+            . This looks a year ahead, not 3 months.
+          </li>
+        )}
+      </ul>
+
+      <table className="fin-table">
+        <thead>
+          <tr>
+            <th>Approach</th>
+            <th>Entry</th>
+            <th>Gain</th>
+            <th>Loss</th>
+            <th>Reward : risk</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.entries.map((e) => (
+            <tr key={e.label}>
+              <td>{e.label}</td>
+              <td>{usd(e.entry)}</td>
+              <td>{e.gainPct != null ? `${e.gainPct.toFixed(1)}%` : "—"}</td>
+              <td>{e.lossPct.toFixed(1)}%</td>
+              <td>{ratio(e.ratio)}</td>
+            </tr>
+          ))}
+          {plan.breakout != null && (
+            <tr>
+              <td>Wait for strength</td>
+              <td colSpan={4} className="muted">
+                a close above {usd(plan.breakout)}; needs a higher exit target
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="small muted">
+        {plan.exit != null ? `Exit target ${usd(plan.exit)}, ${plan.exitWhy}. ` : `${plan.exitWhy} `}
+        Stop-loss {usd(plan.stop)}, just under the 3-month low of {usd(plan.support)}. A stop-loss doesn't guarantee
+        that price: a stock can open far lower after bad news. You can also split the purchase, for example half now and
+        half after the earnings report.
+      </p>
       <p className="disclaimer">
-        Worked out from the last year of prices, for information only. Not financial advice.
+        Levels worked out from past prices, for information only. They don't predict where the stock will go. Not
+        financial advice.
       </p>
     </section>
   );
+}
+
+function trendText(price: number, ma50: number, ma200: number | null) {
+  const vs = (ma: number) => (price >= ma ? "above" : "below");
+  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+  if (ma200 == null) return `${cap(vs(ma50))} its 50-day average (${usd(ma50)})`;
+  const both = price >= ma50 && price >= ma200;
+  const neither = price < ma50 && price < ma200;
+  return `${cap(vs(ma50))} its 50-day average (${usd(ma50)}) and ${vs(ma200)} its 200-day (${usd(ma200)})${
+    both ? ": uptrend" : neither ? ": downtrend" : price < ma200 ? ": longer trend still weak" : ": short-term dip in a longer uptrend"
+  }`;
 }
 
 function FundamentalsCard({ f }: { f: Fundamentals }) {
