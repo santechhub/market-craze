@@ -257,8 +257,28 @@ interface TiingoBar {
  * Tiingo's free daily prices (needs TIINGO_API_KEY). Used when Yahoo rate-limits the server
  * (HTTP 429) and the stock isn't on FMP's free plan, which otherwise left the chart and buy price blank.
  */
-async function historyTiingo(symbol: string): Promise<PricePoint[]> {
+// Tiingo's free plan allows 50 requests an hour, 1,000 a day and 500 different stocks a month.
+// Stay under the hourly limit per server instance; stocks that miss out are retried by the page later.
+let tiingoHour = 0;
+let tiingoCalls = 0;
+function tiingoBudget() {
+  const hour = Math.floor(Date.now() / 3600_000);
+  if (hour !== tiingoHour) {
+    tiingoHour = hour;
+    tiingoCalls = 0;
+  }
+  if (tiingoCalls >= 45) throw new Error("tiingo: hourly budget used, try again next hour");
+  tiingoCalls++;
+}
+
+/** Daily closes only change once a day, so a Tiingo history is kept for 24h. */
+function historyTiingo(symbol: string): Promise<PricePoint[]> {
+  return cached(`tiingo:${symbol}`, (v) => (v.length > 1 ? 24 * 3600_000 : 60_000), () => fetchTiingo(symbol));
+}
+
+async function fetchTiingo(symbol: string): Promise<PricePoint[]> {
   const token = env("TIINGO_API_KEY");
+  tiingoBudget();
   const t = symbol.toLowerCase().replace(/\./g, "-");
   const url = `https://api.tiingo.com/tiingo/daily/${encodeURIComponent(t)}/prices?${new URLSearchParams({ startDate: isoDaysAgo(366), token })}`;
   const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6_000) });

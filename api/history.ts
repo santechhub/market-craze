@@ -6,5 +6,5 @@ import { handle, json, regionParam, symbolParam } from "./_lib/util.js";
 export const GET = handle(async (req) => {
   const symbol = symbolParam(req);
   const h = regionParam(req) === "in" ? await historyInFor(symbol) : await historyUs(symbol);
-  return json(h, h.length > 1 ? 3600 : 30);
+  return json(h, h.length > 1 ? 6 * 3600 : 30); // daily closes: let the CDN share them for 6h
 });
