@@ -7,6 +7,7 @@ import { big, pct, usd } from "../lib/format";
 import { longSummary, money, pctText } from "../lib/score";
 import type { CompanyDetail, Fundamentals, Outlook, PricePoint } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
+import { buyZone } from "../lib/buyPrice";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
 
@@ -185,6 +186,8 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             <Stat label="1Y range" value={rangeText(hist ?? [])} />
           </section>
 
+          {hist && <BuyPriceCard history={hist} price={c.price} />}
+
           {(fin ?? c.fundamentals) && <FundamentalsCard f={(fin ?? c.fundamentals)!} />}
 
           <section className="card">
@@ -243,6 +246,29 @@ function rangeText(history: PricePoint[]) {
   if (!history.length) return "—";
   const closes = history.map((p) => p.close);
   return `${usd(Math.min(...closes))} – ${usd(Math.max(...closes))}`;
+}
+
+function BuyPriceCard({ history, price }: { history: PricePoint[]; price: number }) {
+  const z = useMemo(() => buyZone(history, price), [history, price]);
+  if (!z) return null;
+  return (
+    <section className="card">
+      <h2>Suggested buy price</h2>
+      <div className="price-line">
+        <span className="big-price">{usd(z.target)}</span>
+        <span className={`chip ${z.status === "now" ? "up" : "neutral"}`}>
+          {z.status === "now" ? "In buy zone now" : `${z.belowPct.toFixed(1)}% below today`}
+        </span>
+      </div>
+      <p className="small">
+        Buy zone {usd(z.low)} – {usd(z.high)}
+      </p>
+      <p className="small muted">{z.reason}</p>
+      <p className="disclaimer">
+        Worked out from the last year of prices, for information only. Not financial advice.
+      </p>
+    </section>
+  );
 }
 
 function FundamentalsCard({ f }: { f: Fundamentals }) {

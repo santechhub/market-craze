@@ -1,5 +1,6 @@
 import { mockCompany, mockFundamentals, mockOutlook, mockQuote, mockTop } from "./mock";
 import { getRegion } from "./region";
+import { buyLevel, type BuyLevel } from "./buyPrice";
 import type { CategoryTop, CompanyDetail, Fundamentals, Outlook, PricePoint, Quote } from "./types";
 
 export interface Result<T> {
@@ -95,4 +96,17 @@ export const fetchHistory = (symbol: string) =>
   withFallback(
     () => getJson<PricePoint[]>(`/api/history?symbol=${encodeURIComponent(symbol)}`),
     () => mockCompany(symbol, getRegion()).history,
+  );
+
+/** Suggested buy price per stock for the lists, worked out on the server from cached 1-year prices. */
+export const fetchBuyPrices = (symbols: string[]) =>
+  withFallback(
+    () => getJson<Record<string, BuyLevel>>(`/api/buyprices?symbols=${symbols.map(encodeURIComponent).join(",")}`),
+    () =>
+      Object.fromEntries(
+        symbols.flatMap((s) => {
+          const l = buyLevel(mockCompany(s, getRegion()).history);
+          return l ? [[s, l]] : [];
+        }),
+      ),
   );

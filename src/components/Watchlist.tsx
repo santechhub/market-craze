@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
+import { fetchBuyPrices, fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
+import type { BuyLevel } from "../lib/buyPrice";
+import BuyTag from "./BuyTag";
 import { pct, usd } from "../lib/format";
 import { longSummary, rankByFundamentals } from "../lib/score";
 import type { Fundamentals, Quote, Signal } from "../lib/types";
@@ -16,6 +18,7 @@ export default function Watchlist() {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [signals, setSignals] = useState<Record<string, { signal: Signal; reason: string }>>({});
   const [fin, setFin] = useState<Record<string, Fundamentals>>({});
+  const [buy, setBuy] = useState<Record<string, BuyLevel>>({});
   const [sample, setSample] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -31,6 +34,8 @@ export default function Watchlist() {
     list.forEach((s) =>
       fetchFundamental(s).then((r) => r.data && setFin((prev) => ({ ...prev, [s]: r.data! }))),
     );
+    // Suggested buy prices: worked out from cached 1-year prices, no AI.
+    fetchBuyPrices(list).then((r) => setBuy(r.data));
     // Outlooks are cached server-side for 12h, so this is cheap after the first view.
     list.forEach((s) => {
       if (signals[s]) return;
@@ -127,6 +132,7 @@ export default function Watchlist() {
                       <span className="px">
                         <strong>{q ? usd(q.price) : "—"}</strong>
                         {q && <span className={`chip ${q.changePct >= 0 ? "up" : "down"}`}>{pct(q.changePct)}</span>}
+                        <BuyTag level={buy[s]} price={q?.price} />
                       </span>
                     </a>
                     <p className="small fin-summary watch-fin">
