@@ -305,5 +305,9 @@ h3 { font-size: 14px; margin: 8px 0 4px; }
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 50; padding-top: env(safe-area-inset-top); pointer-events: none; }
 .progress > div { height: 4px; background: var(--accent); border-radius: 0 3px 3px 0; transition: width 0.3s ease; box-shadow: 0 0 6px var(--accent); }
 
+/* Opens the stock in Robinhood, where the user signs in and confirms the order. */
+.rh-btn { display: inline-block; margin: 6px 0 4px; padding: 8px 14px; border-radius: 999px; background: #00c805; color: #000; font-weight: 600; font-size: 14px; text-decoration: none; }
+.rh-btn:hover { filter: brightness(1.08); }
+
 .buy-tag { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .buy-tag.in { color: var(--up); font-weight: 600; }

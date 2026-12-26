@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { fetchBuyPrices, fetchFundamentals, fetchOutlook, fetchQuotes } from "../lib/api";
+import { fetchBuyPrices, fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
 import type { BuyLevel } from "../lib/buyPrice";
 import BuyTag from "./BuyTag";
 import { pct, usd } from "../lib/format";
@@ -31,7 +31,9 @@ export default function Watchlist() {
       setQuotes(Object.fromEntries(r.data.map((q) => [q.symbol, q])));
     });
     // Annual figures: cached for a day on the server.
-    fetchFundamentals(list).then((r) => setFin(r.data));
+    list.forEach((s) =>
+      fetchFundamental(s).then((r) => r.data && setFin((prev) => ({ ...prev, [s]: r.data! }))),
+    );
     // Suggested buy prices: worked out from cached 1-year prices, no AI.
     fetchBuyPrices(list).then((r) => setBuy(r.data));
     // Outlooks are cached server-side for 12h, so this is cheap after the first view.

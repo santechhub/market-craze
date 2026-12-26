@@ -37,6 +37,8 @@ export interface Fundamentals {
   profitGrowth: number | null;
   /** Latest year's operating margin, in %. */
   margin: number | null;
+  /** True when estimated (sales per share x shares, margin x sales) rather than reported. */
+  approx?: boolean;
   /** 0-100, relative to the other stocks it was ranked with. */
   score?: number;
 }
