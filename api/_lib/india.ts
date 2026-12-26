@@ -145,7 +145,7 @@ export async function historyInFor(symbol: string): Promise<PricePoint[]> {
   if (!inst) throw new HttpError(404, `${symbol} is not an NSE stock`);
   return cached(
     `hist:in:${symbol}`,
-    (v) => (v.length > 1 ? 6 * 3600_000 : 5 * 60_000),
+    (v) => (v.length > 1 ? 6 * 3600_000 : 60_000),
     async () => {
       const h = await historyIn(inst.key).catch(() => [] as PricePoint[]);
       if (h.length > 20) return h;

@@ -252,11 +252,11 @@ const tidy = (pts: PricePoint[]) => {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 };
 
-/** US 1-year history: Yahoo first, FMP as a fallback. Cached 6h, or 5 min if empty. */
+/** US 1-year history: Yahoo first, FMP as a fallback. Cached 6h, or 1 min if empty. */
 export function historyUs(symbol: string): Promise<PricePoint[]> {
   return cached(
     `hist:us:${symbol}`,
-    (v) => (v.length > 1 ? 6 * 3600_000 : 5 * 60_000),
+    (v) => (v.length > 1 ? 6 * 3600_000 : 60_000),
     async () => {
       const y = await historyYahoo(symbol, "us").catch(() => []);
       if (y.length > 20) return tidy(y);
