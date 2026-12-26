@@ -69,16 +69,23 @@ function pick(cats: CategoryDef[], fin: Record<string, Fundamentals>, ratings: R
   }));
 }
 
-async function topIndia(req: Request) {
-  const fin = await fundamentalsFor(req, [...new Set(CATEGORIES_IN.flatMap((c) => c.tickers))], "in");
-  const symbols = [...new Set(CATEGORIES_IN.flatMap((c) => c.tickers))];
+/** ?cats=ai,cyber picks which sectors to load; missing or unknown ids mean all of them. */
+function chosen(req: Request, all: CategoryDef[]) {
+  const ids = new Set((new URL(req.url).searchParams.get("cats") ?? "").split(",").filter(Boolean));
+  const picked = all.filter((c) => ids.has(c.id));
+  return picked.length ? picked : all;
+}
+
+async function topIndia(req: Request, cats: CategoryDef[]) {
+  const symbols = [...new Set(cats.flatMap((c) => c.tickers))];
+  const fin = await fundamentalsFor(req, symbols, "in");
   const quotes = await quotesIn(symbols); // one Upstox call for every sector
   if (!quotes.length) throw new Error("No NSE quotes returned");
   const bySymbol = new Map(quotes.map((q) => [q.symbol, q]));
   const changes = Object.fromEntries(quotes.map((q) => [q.symbol, q.changePct]));
   // No financials at all: fall back to today's movers.
   const haveFin = Object.keys(fin).length > 0;
-  return CATEGORIES_IN.map((c): CategoryTop => {
+  return cats.map((c): CategoryTop => {
     const ranked = haveFin
       ? rankByFundamentals(c.tickers, (s) => fin[s], (s) => changes[s])
       : c.tickers.map((s) => ({ item: s, score: 0 })).sort((a, b) => (changes[b.item] ?? -1e9) - (changes[a.item] ?? -1e9));
@@ -97,20 +104,22 @@ async function topIndia(req: Request) {
 //   Per sector, the top 5 by 3-year sales and operating profit, with live prices.
 export const GET = handle(async (req) => {
   const region = regionParam(req);
-  const hit = lastGood[region];
+  const cats = chosen(req, region === "in" ? CATEGORIES_IN : CATEGORIES);
+  const key = `${region}:${cats.map((c) => c.id).join(",")}`;
+  const hit = lastGood[key];
   if (hit && Date.now() - hit.at < 4 * 60_000) return json(hit.data, 300);
   if (region === "in") {
-    const data = await topIndia(req);
+    const data = await topIndia(req, cats);
     const full = data.every((c) => c.top.every((q) => q.fundamentals));
-    if (full) lastGood.in = { at: Date.now(), data };
+    if (full) lastGood[key] = { at: Date.now(), data };
     return json(data, full ? 120 : 30);
   }
 
   const [ratings, fin] = await Promise.all([
     own<Record<string, Rating>>(req, "/api/ratings", {}),
-    fundamentalsFor(req, [...new Set(CATEGORIES.flatMap((c) => c.tickers))], "us"),
+    fundamentalsFor(req, [...new Set(cats.flatMap((c) => c.tickers))], "us"),
   ]);
-  const picks = pick(CATEGORIES, fin, ratings);
+  const picks = pick(cats, fin, ratings);
 
   const symbols = [...new Set(picks.flatMap((p) => p.ranked.map((r) => r.item)))];
   let firstError = "";
@@ -146,10 +155,10 @@ export const GET = handle(async (req) => {
   }));
 
   // Only cache a complete answer for long; retry soon if some quotes were missing.
-  const allSymbols = new Set(CATEGORIES.flatMap((c) => c.tickers));
+  const allSymbols = new Set(cats.flatMap((c) => c.tickers));
   const complete =
     bySymbol.size === symbols.length && Object.keys(fin).length >= allSymbols.size * 0.9 && Object.keys(ratings).length > 0;
-  if (complete) lastGood.us = { at: Date.now(), data };
+  if (complete) lastGood[key] = { at: Date.now(), data };
   else console.warn(`top: ${symbols.length - bySymbol.size} quotes missing (${firstError})`);
   return json(data, complete ? 300 : 30);
 });
