@@ -15,6 +15,7 @@ export async function GET(req: Request) {
       keys: {
         FINNHUB_API_KEY: has("FINNHUB_API_KEY"),
         FMP_API_KEY: has("FMP_API_KEY"),
+        TIINGO_API_KEY: has("TIINGO_API_KEY"),
         ANTHROPIC_API_KEY: has("ANTHROPIC_API_KEY"),
         UPSTOX_ACCESS_TOKEN: has("UPSTOX_ACCESS_TOKEN"),
       },
