@@ -83,11 +83,11 @@ export const fetchQuotes = (symbols: string[]) =>
     () => symbols.map((s) => mockQuote(s, getRegion())),
   );
 
-export const fetchFundamentals = (symbols: string[]) =>
+/** 3-year figures, one request per stock so each is cached on its own. */
+export const fetchFundamental = (symbol: string) =>
   withFallback(
-    () =>
-      getJson<Record<string, Fundamentals>>(`/api/fundamentals?symbols=${symbols.map(encodeURIComponent).join(",")}`),
-    () => Object.fromEntries(symbols.map((s) => [s, mockFundamentals(s, getRegion())])),
+    () => getJson<Fundamentals | null>(`/api/fundamentals?symbol=${encodeURIComponent(symbol)}`),
+    () => mockFundamentals(symbol, getRegion()),
   );
 
 /** 1-year daily closes, loaded separately so the company page shows before the chart is ready. */

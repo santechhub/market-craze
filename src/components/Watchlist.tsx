@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { fetchFundamentals, fetchOutlook, fetchQuotes } from "../lib/api";
+import { fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
 import { pct, usd } from "../lib/format";
 import { longSummary, rankByFundamentals } from "../lib/score";
 import type { Fundamentals, Quote, Signal } from "../lib/types";
@@ -28,7 +28,9 @@ export default function Watchlist() {
       setQuotes(Object.fromEntries(r.data.map((q) => [q.symbol, q])));
     });
     // Annual figures: cached for a day on the server.
-    fetchFundamentals(list).then((r) => setFin(r.data));
+    list.forEach((s) =>
+      fetchFundamental(s).then((r) => r.data && setFin((prev) => ({ ...prev, [s]: r.data! }))),
+    );
     // Outlooks are cached server-side for 12h, so this is cheap after the first view.
     list.forEach((s) => {
       if (signals[s]) return;
