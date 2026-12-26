@@ -8,6 +8,8 @@ import { longSummary, money, pctText } from "../lib/score";
 import type { CompanyDetail, Fundamentals, Outlook, PricePoint } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import { buyZone } from "../lib/buyPrice";
+import { change, threeMonthPlan } from "../lib/plan";
+import { fedDecisionsWithin, peTarget, SECTOR_FUND } from "../lib/valuation";
 import { openInRobinhood, robinhoodWebUrl } from "../lib/robinhood";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
@@ -23,6 +25,8 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
   const [c, setC] = useState<CompanyDetail | null>(null);
   const [o, setO] = useState<Outlook | null>(null);
   const [history, setHistory] = useState<PricePoint[] | null>(null);
+  const [bench, setBench] = useState<PricePoint[] | null>(null);
+  const [sectorHist, setSectorHist] = useState<PricePoint[] | null>(null);
   const [fin, setFin] = useState<Fundamentals | null>(null);
   const [sample, setSample] = useState(false);
   const [range, setRange] = useState(366);
@@ -42,6 +46,13 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
     fetchFundamental(symbol).then((r) => alive && setFin(r.data));
     // Chart data comes separately so the rest of the page doesn't wait for it.
     fetchHistory(symbol).then((r) => alive && setHistory(r.data));
+    // S&P 500 fund for "doing better or worse than the market" (US only; cached 6h on the server).
+    setBench(null);
+    if (region === "us" && symbol !== "SPY") fetchHistory("SPY").then((r) => alive && setBench(r.data));
+    // Sector fund for "better or worse than its sector" (US only).
+    setSectorHist(null);
+    const fund = region === "us" ? SECTOR_FUND[category?.id ?? ""] : undefined;
+    if (fund && fund.symbol !== symbol) fetchHistory(fund.symbol).then((r) => alive && setSectorHist(r.data));
     fetchCompany(symbol).then((r) => {
       if (!alive) return;
       setC(r.data);
@@ -188,7 +199,14 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             <Stat label="1Y range" value={rangeText(hist ?? [])} />
           </section>
 
-          {hist && <BuyPriceCard history={hist} price={c.price} />}
+          {hist && <BuyPriceCard
+              history={hist}
+              price={c.price}
+              c={c}
+              bench={bench}
+              sector={region === "us" && sectorHist ? { hist: sectorHist, name: SECTOR_FUND[category?.id ?? ""]?.name ?? "sector" } : null}
+              categoryId={category?.id}
+            />}
 
           {(fin ?? c.fundamentals) && <FundamentalsCard f={(fin ?? c.fundamentals)!} />}
 
@@ -250,9 +268,44 @@ function rangeText(history: PricePoint[]) {
   return `${usd(Math.min(...closes))} – ${usd(Math.max(...closes))}`;
 }
 
-function BuyPriceCard({ history, price }: { history: PricePoint[]; price: number }) {
+function BuyPriceCard({
+  history,
+  price,
+  c,
+  bench,
+  sector,
+  categoryId,
+}: {
+  history: PricePoint[];
+  price: number;
+  c: CompanyDetail;
+  bench: PricePoint[] | null;
+  sector: { hist: PricePoint[]; name: string } | null;
+  categoryId?: string;
+}) {
   const z = useMemo(() => buyZone(history, price), [history, price]);
-  if (!z) return null;
+  const plan = useMemo(() => threeMonthPlan(history, price), [history, price]);
+  if (!z || !plan) return null;
+  const benchCloses = bench?.map((p) => p.close) ?? [];
+  const idx3 = change(benchCloses, 63);
+  const idx6 = change(benchCloses, 126);
+  const days = c.nextEarnings ? Math.round((Date.parse(c.nextEarnings.date) - Date.now()) / 86400_000) : null;
+  const ratio = (r: number | null) => (r == null ? "—" : `${r.toFixed(1)} : 1`);
+  const pe = peTarget(c, price, categoryId);
+  const sectorCloses = sector?.hist.map((p) => p.close) ?? [];
+  const sec3 = change(sectorCloses, 63);
+  const sec6 = change(sectorCloses, 126);
+  const closes = history.map((p) => p.close);
+  const month = change(closes, 21);
+  const volRatio = c.avgVolume10d && c.avgVolume3m ? c.avgVolume10d / c.avgVolume3m : null;
+  const beats = c.earningsHistory?.filter((e) => e.actual >= e.estimate).length ?? 0;
+  const peNow = c.peRatio;
+  const peHist = (c.peHistory ?? []).filter((v) => v > 0);
+  const peMedian = peHist.length >= 3 ? [...peHist].sort((a, b) => a - b)[Math.floor(peHist.length / 2)] : null;
+  const fed = fedDecisionsWithin(92);
+  const fmtDate = (d: string) =>
+    new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
   return (
     <section className="card">
       <h2>Suggested buy price</h2>
@@ -265,12 +318,179 @@ function BuyPriceCard({ history, price }: { history: PricePoint[]; price: number
       <p className="small">
         Buy zone {usd(z.low)} – {usd(z.high)}
       </p>
-      <p className="small muted">{z.reason}</p>
+      <p className="small muted">Price-level method: {z.reason}</p>
+
+      <h3>P/E method</h3>
+      {pe.ok ? (
+        <>
+          <div className="price-line">
+            <span className="mid-price">Target {usd(pe.target)}</span>
+            <span className={`chip ${pe.rating === "Buy" ? "up" : pe.rating === "Sell" ? "down" : "neutral"}`}>
+              {pe.rating} · {pct(pe.upsidePct)}
+            </span>
+          </div>
+          <p className="small">Buy below {usd(pe.buyBelow)} (15% under the target, as a margin of safety)</p>
+          <p className="small muted">
+            Earnings per share over the last 12 months ({usd(pe.eps)}) × its typical P/E of {pe.fairPe.toFixed(1)} (the
+            median of its last {pe.years} year-end P/Es). Forecasts of next year's earnings aren't on the free data plan.
+            Buy means over 15% upside, Hold 0 to 15%, Sell below 0. The two methods can disagree: the P/E price says
+            what the earnings may be worth, the price-level one says where the stock has recently found buyers.
+          </p>
+        </>
+      ) : (
+        <p className="small muted">{pe.reason}</p>
+      )}
+
+      <h3>For a 3-month hold</h3>
+      <ul className="plan-facts small">
+        <li>
+          <span className="muted">Trend</span>
+          {trendText(price, plan.ma50, plan.ma200)}
+        </li>
+        {plan.ret3m != null && (
+          <li>
+            <span className="muted">Vs market</span>
+            3 months {pct(plan.ret3m)}
+            {idx3 != null && ` (S&P 500 ${pct(idx3)})`}
+            {plan.ret6m != null && <> · 6 months {pct(plan.ret6m)}{idx6 != null && ` (S&P 500 ${pct(idx6)})`}</>}
+            {idx3 != null && (plan.ret3m >= idx3 ? ": doing better than the market" : ": doing worse than the market")}
+          </li>
+        )}
+        {plan.ret3m != null && sector && sec3 != null && (
+          <li>
+            <span className="muted">Vs sector</span>
+            3 months {pct(plan.ret3m)} ({sector.name} {pct(sec3)})
+            {plan.ret6m != null && sec6 != null && ` · 6 months ${pct(plan.ret6m)} (${pct(sec6)})`}
+            {plan.ret3m >= sec3 ? ": doing better than its sector" : ": doing worse than its sector"}
+          </li>
+        )}
+        <li>
+          <span className="muted">Support and resistance</span>
+          Support {usd(plan.support)} (3-month low) ·{" "}
+          {plan.exit != null ? `resistance ${usd(plan.exit)} (${plan.exitWhy})` : "no clear resistance: near its 1-year high"}
+        </li>
+        {volRatio != null && month != null && (
+          <li>
+            <span className="muted">Volume</span>
+            Last 10 days {volRatio >= 1 ? `${((volRatio - 1) * 100).toFixed(0)}% above` : `${((1 - volRatio) * 100).toFixed(0)}% below`}{" "}
+            its 3-month average, price {pct(month)} over the month
+            {volRatio >= 1.2 ? ": the move has broad participation" : volRatio <= 0.8 ? ": light trading, a weaker signal" : ""}
+          </li>
+        )}
+        {c.nextEarnings && days != null && (
+          <li>
+            <span className="muted">Next earnings</span>
+            {new Date(c.nextEarnings.date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+            {` (in ${days} days${days <= 92 ? ", inside a 3-month hold" : ""})`}
+            {c.nextEarnings.epsEstimate != null && ` · expected EPS ${usd(c.nextEarnings.epsEstimate)}`}
+          </li>
+        )}
+        {c.earningsHistory && c.earningsHistory.length > 0 && (
+          <li>
+            <span className="muted">Earnings record</span>
+            Beat estimates in {beats} of the last {c.earningsHistory.length} quarters
+          </li>
+        )}
+        {c.ratingNow && (
+          <li>
+            <span className="muted">Analysts</span>
+            {c.ratingNow.label} ({c.ratingNow.analysts})
+            {c.rating3mAgo &&
+              (c.ratingNow.score > c.rating3mAgo.score + 0.05
+                ? `, more positive than 3 months ago (${c.rating3mAgo.label})`
+                : c.ratingNow.score < c.rating3mAgo.score - 0.05
+                  ? `, less positive than 3 months ago (${c.rating3mAgo.label})`
+                  : ", about the same as 3 months ago")}
+          </li>
+        )}
+        {c.analystTarget && (
+          <li>
+            <span className="muted">12-month target</span>
+            Average {usd(c.analystTarget.mean)}
+            {c.analystTarget.low != null && c.analystTarget.high != null &&
+              ` (range ${usd(c.analystTarget.low)} – ${usd(c.analystTarget.high)})`}
+            . This looks a year ahead, not 3 months.
+          </li>
+        )}
+        {(peNow != null || c.debtToEquity != null) && (
+          <li>
+            <span className="muted">Valuation and debt</span>
+            {peNow != null && peNow > 0 && `P/E ${peNow.toFixed(1)}`}
+            {peNow != null && peNow > 0 && peMedian != null &&
+              (peNow > peMedian * 1.25
+                ? ` vs ${peMedian.toFixed(1)} usually: expensive for this company`
+                : peNow < peMedian * 0.8
+                  ? ` vs ${peMedian.toFixed(1)} usually: cheap for this company`
+                  : ` vs ${peMedian.toFixed(1)} usually: about normal`)}
+            {peNow != null && peNow > 0 && c.debtToEquity != null && " · "}
+            {c.debtToEquity != null &&
+              `debt is ${c.debtToEquity.toFixed(2)}× equity${c.debtToEquity > 2 ? ": heavily indebted" : c.debtToEquity < 0.5 ? ": low debt" : ""}`}
+          </li>
+        )}
+        {(fed.length > 0 || (c.nextEarnings && days != null && days <= 92)) && (
+          <li>
+            <span className="muted">Upcoming events (next 3 months)</span>
+            {[
+              ...(c.nextEarnings && days != null && days <= 92 ? [`Earnings ${fmtDate(c.nextEarnings.date)}`] : []),
+              ...fed.map((d) => `Fed rate decision ${fmtDate(d)}`),
+            ].join(" · ")}
+          </li>
+        )}
+      </ul>
+
+      <table className="fin-table">
+        <thead>
+          <tr>
+            <th>Approach</th>
+            <th>Entry</th>
+            <th>Gain</th>
+            <th>Loss</th>
+            <th>Reward : risk</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.entries.map((e) => (
+            <tr key={e.label}>
+              <td>{e.label}</td>
+              <td>{usd(e.entry)}</td>
+              <td>{e.gainPct != null ? `${e.gainPct.toFixed(1)}%` : "—"}</td>
+              <td>{e.lossPct.toFixed(1)}%</td>
+              <td>{ratio(e.ratio)}</td>
+            </tr>
+          ))}
+          {plan.breakout != null && (
+            <tr>
+              <td>Wait for strength</td>
+              <td colSpan={4} className="muted">
+                a close above {usd(plan.breakout)}; needs a higher exit target
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="small muted">
+        {plan.exit != null ? `Exit target ${usd(plan.exit)}, ${plan.exitWhy}. ` : `${plan.exitWhy} `}
+        Stop-loss {usd(plan.stop)}, just under the 3-month low of {usd(plan.support)}. A stop-loss doesn't guarantee
+        that price: a stock can open far lower after bad news. You can also split the purchase, for example half now and
+        half after the earnings report.
+      </p>
       <p className="disclaimer">
-        Worked out from the last year of prices, for information only. Not financial advice.
+        Levels worked out from past prices, for information only. They don't predict where the stock will go. Not
+        financial advice.
       </p>
     </section>
   );
+}
+
+function trendText(price: number, ma50: number, ma200: number | null) {
+  const vs = (ma: number) => (price >= ma ? "above" : "below");
+  const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+  if (ma200 == null) return `${cap(vs(ma50))} its 50-day average (${usd(ma50)})`;
+  const both = price >= ma50 && price >= ma200;
+  const neither = price < ma50 && price < ma200;
+  return `${cap(vs(ma50))} its 50-day average (${usd(ma50)}) and ${vs(ma200)} its 200-day (${usd(ma200)})${
+    both ? ": uptrend" : neither ? ": downtrend" : price < ma200 ? ": longer trend still weak" : ": short-term dip in a longer uptrend"
+  }`;
 }
 
 function FundamentalsCard({ f }: { f: Fundamentals }) {
