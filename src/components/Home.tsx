@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { fetchBuyPrices, fetchTop } from "../lib/api";
+import { fetchTop } from "../lib/api";
+import { loadBuyPrices } from "../lib/buyPrices";
 import type { BuyLevel } from "../lib/buyPrice";
 import BuyTag from "./BuyTag";
 import { pct, usd } from "../lib/format";
@@ -39,11 +40,7 @@ export default function Home({ tab }: { tab: Tab }) {
   const symbolKey = [...new Set(cats?.flatMap((c) => c.top.map((q) => q.symbol)) ?? [])].sort().join(",");
   useEffect(() => {
     if (!symbolKey) return;
-    let alive = true;
-    fetchBuyPrices(symbolKey.split(",")).then((r) => alive && setBuy(r.data));
-    return () => {
-      alive = false;
-    };
+    return loadBuyPrices(symbolKey.split(","), setBuy);
   }, [symbolKey]);
 
   return (

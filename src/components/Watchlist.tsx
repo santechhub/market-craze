@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { fetchBuyPrices, fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
+import { fetchFundamental, fetchOutlook, fetchQuotes } from "../lib/api";
 import type { BuyLevel } from "../lib/buyPrice";
 import BuyTag from "./BuyTag";
+import { loadBuyPrices } from "../lib/buyPrices";
 import { pct, usd } from "../lib/format";
 import { longSummary, rankByFundamentals } from "../lib/score";
 import type { Fundamentals, Quote, Signal } from "../lib/types";
@@ -34,8 +35,6 @@ export default function Watchlist() {
     list.forEach((s) =>
       fetchFundamental(s).then((r) => r.data && setFin((prev) => ({ ...prev, [s]: r.data! }))),
     );
-    // Suggested buy prices: worked out from cached 1-year prices, no AI.
-    fetchBuyPrices(list).then((r) => setBuy(r.data));
     // Outlooks are cached server-side for 12h, so this is cheap after the first view.
     list.forEach((s) => {
       if (signals[s]) return;
@@ -44,6 +43,9 @@ export default function Watchlist() {
       );
     });
   }, [key]);
+
+  // Suggested buy prices: worked out from cached 1-year prices, no AI. Slow ones are retried.
+  useEffect(() => (list.length ? loadBuyPrices(list, setBuy) : undefined), [key]);
 
   const add = (e: FormEvent) => {
     e.preventDefault();
