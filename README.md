@@ -39,7 +39,7 @@ Edit `src/lib/categories.ts` to change which stocks are considered in each secto
 
 1. Get free keys from Finnhub and FMP, and an Anthropic API key (see `.env.example`).
 2. Go to [vercel.com/new](https://vercel.com/new), import this GitHub repo. Framework preset: **Vite**.
-3. Under **Environment Variables**, add `FINNHUB_API_KEY`, `FMP_API_KEY`, `ANTHROPIC_API_KEY`. Deploy.
+3. Under **Environment Variables**, add `FINNHUB_API_KEY`, `FMP_API_KEY`, `ANTHROPIC_API_KEY`, and `TIINGO_API_KEY` (free at tiingo.com; price history for charts and buy prices when Yahoo blocks the server). Deploy.
 4. Vercel gives you a link like `https://market-craze.vercel.app`.
 
 ## Install on iPhone
