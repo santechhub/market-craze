@@ -1,4 +1,4 @@
-import type { PricePoint } from "./types";
+import type { PricePoint } from "./types.js";
 
 /**
  * A suggested buy price worked out from the price history the page already
@@ -12,6 +12,8 @@ export interface BuyZone {
   target: number;
   low: number;
   high: number;
+  /** Today's price counts as in the zone at or under this. */
+  ceiling: number;
   /** "now": today's price is already inside the zone. "wait": it is above. */
   status: "now" | "wait";
   /** How far below today's price the target is, in % (0 when in the zone). */
@@ -57,13 +59,24 @@ export function buyZone(history: PricePoint[], price: number): BuyZone | null {
 
   const low = target - dayMove;
   const high = Math.min(price, target + dayMove);
-  const now = price <= target + dayMove;
+  const ceiling = target + dayMove;
+  const now = price <= ceiling;
   return {
     target,
     low,
     high,
+    ceiling,
     status: now ? "now" : "wait",
     belowPct: now ? 0 : (1 - target / price) * 100,
     reason,
   };
+}
+
+/** The compact form the stock lists get from /api/buyprices. */
+export type BuyLevel = Pick<BuyZone, "target" | "ceiling">;
+
+export function buyLevel(history: PricePoint[]): BuyLevel | null {
+  const last = history[history.length - 1]?.close;
+  const z = last ? buyZone(history, last) : null;
+  return z && { target: Math.round(z.target * 100) / 100, ceiling: Math.round(z.ceiling * 100) / 100 };
 }

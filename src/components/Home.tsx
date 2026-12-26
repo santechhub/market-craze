@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { fetchTop } from "../lib/api";
+import { fetchBuyPrices, fetchTop } from "../lib/api";
+import type { BuyLevel } from "../lib/buyPrice";
+import BuyTag from "./BuyTag";
 import { pct, usd } from "../lib/format";
 import { shortSummary } from "../lib/score";
 import type { CategoryTop, Quote } from "../lib/types";
@@ -15,6 +17,7 @@ export default function Home({ tab }: { tab: Tab }) {
   const [cats, setCats] = useState<CategoryTop[] | null>(null);
   const [sample, setSample] = useState(false);
   const [updated, setUpdated] = useState<Date | null>(null);
+  const [buy, setBuy] = useState<Record<string, BuyLevel>>({});
   const list = useWatchlist();
   const region = useRegion();
 
@@ -31,6 +34,17 @@ export default function Home({ tab }: { tab: Tab }) {
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [region]);
+
+  // Buy prices move once a day, so load them once per set of stocks, not on every price refresh.
+  const symbolKey = [...new Set(cats?.flatMap((c) => c.top.map((q) => q.symbol)) ?? [])].sort().join(",");
+  useEffect(() => {
+    if (!symbolKey) return;
+    let alive = true;
+    fetchBuyPrices(symbolKey.split(",")).then((r) => alive && setBuy(r.data));
+    return () => {
+      alive = false;
+    };
+  }, [symbolKey]);
 
   return (
     <main className="page with-tabs">
@@ -74,7 +88,7 @@ export default function Home({ tab }: { tab: Tab }) {
                 <span aria-hidden>{c.emoji}</span> {c.name}
               </h2>
               {c.top.length === 0 && <p className="muted small">Prices didn't load this time. Retrying shortly…</p>}
-              <Rows quotes={c.top} cat={c.id} list={list} numbered />
+              <Rows quotes={c.top} cat={c.id} list={list} buy={buy} numbered />
             </section>
           ))}
           <footer className="muted small center foot">
@@ -99,7 +113,19 @@ export default function Home({ tab }: { tab: Tab }) {
   );
 }
 
-function Rows({ quotes, cat, list, numbered }: { quotes: Quote[]; cat: string; list: string[]; numbered?: boolean }) {
+function Rows({
+  quotes,
+  cat,
+  list,
+  buy,
+  numbered,
+}: {
+  quotes: Quote[];
+  cat: string;
+  list: string[];
+  buy: Record<string, BuyLevel>;
+  numbered?: boolean;
+}) {
   return (
     <ol className="rows">
       {quotes.map((q, i) => (
@@ -122,6 +148,7 @@ function Rows({ quotes, cat, list, numbered }: { quotes: Quote[]; cat: string; l
             <span className="px">
               <strong>{usd(q.price)}</strong>
               <span className={`chip ${q.changePct >= 0 ? "up" : "down"}`}>{pct(q.changePct)}</span>
+              <BuyTag level={buy[q.symbol]} price={q.price} />
             </span>
           </a>
         </li>
