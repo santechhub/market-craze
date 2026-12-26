@@ -97,6 +97,7 @@ h3 { font-size: 14px; margin: 8px 0 4px; }
 }
 .chip.up { background: var(--up-bg); color: var(--up); }
 .chip.down { background: var(--down-bg); color: var(--down); }
+.chip.neutral { background: var(--bg); color: var(--muted); }
 .up-text { color: var(--up); margin: 4px 0 0; }
 .down-text { color: var(--down); margin: 4px 0 0; }
 
