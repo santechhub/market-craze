@@ -8,6 +8,7 @@ import { longSummary, money, pctText } from "../lib/score";
 import type { CompanyDetail, Fundamentals, Outlook, PricePoint } from "../lib/types";
 import { useWatchlist, watchlist } from "../lib/watchlist";
 import { buyZone } from "../lib/buyPrice";
+import { openInRobinhood, robinhoodWebUrl } from "../lib/robinhood";
 import SampleBanner from "./SampleBanner";
 import SignalChip from "./SignalChip";
 
@@ -114,9 +115,10 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
             {region === "us" && (
               <a
                 className="rh-btn"
-                href={`https://robinhood.com/us/en/stocks/${encodeURIComponent(symbol)}/`}
+                href={robinhoodWebUrl(symbol)}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => openInRobinhood(symbol, e)}
               >
                 Trade {symbol} on Robinhood ↗
               </a>
