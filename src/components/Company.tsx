@@ -110,6 +110,16 @@ export default function Company({ symbol, categoryId }: { symbol: string; catego
               <span className="big-price">{usd(c.price)}</span>
               <span className={`chip ${c.changePct >= 0 ? "up" : "down"}`}>{pct(c.changePct)} today</span>
             </div>
+            {region === "us" && (
+              <a
+                className="rh-btn"
+                href={`https://robinhood.com/us/en/stocks/${encodeURIComponent(symbol)}/`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Trade {symbol} on Robinhood ↗
+              </a>
+            )}
             {series.length > 1 && (
               <p className={`small ${up ? "up-text" : "down-text"}`}>
                 {pct(rangeChange)} over {RANGES.find((r) => r.days === range)?.label}
